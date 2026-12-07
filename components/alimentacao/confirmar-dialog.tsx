@@ -12,6 +12,8 @@ interface Props {
   dia: string;
   /** Quantos comeram no dia — o total de quentinhas. */
   total: number;
+  /** Tocou em WhatsApp: o relatório do dia foi mandado. */
+  onEnviado?: () => void;
 }
 
 /** "*Quentinhas — Segunda-feira, 30 de novembro de 2026*\nTotal: *10 quentinhas*" */
@@ -29,7 +31,7 @@ function mensagem(dia: string, total: number): string {
  * de mandar. Nada é gravado aqui — as marcações já foram para o banco a cada
  * toque.
  */
-export function ConfirmarQuentinhasDialog({ open, onClose, dia, total }: Props) {
+export function ConfirmarQuentinhasDialog({ open, onClose, dia, total, onEnviado }: Props) {
   const [texto, setTexto] = useState("");
   const [copiado, setCopiado] = useState(false);
 
@@ -94,7 +96,10 @@ export function ConfirmarQuentinhasDialog({ open, onClose, dia, total }: Props) 
               href={`https://wa.me/?text=${encodeURIComponent(texto)}`}
               target="_blank"
               rel="noreferrer"
-              onClick={() => setTimeout(onClose, 300)}
+              onClick={() => {
+                onEnviado?.();
+                setTimeout(onClose, 300);
+              }}
               className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700"
             >
               <MessageCircle className="h-4 w-4" />

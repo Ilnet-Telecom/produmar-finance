@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
@@ -90,6 +90,17 @@ export function AlimentacaoClient({
   const [editando, setEditando] = useState<AlimentacaoPessoa | null>(null);
   const [valorOpen, setValorOpen] = useState(false);
   const [confirmarOpen, setConfirmarOpen] = useState(false);
+  /**
+   * O relatório que já foi para o WhatsApp: o botão mostra "Relatório enviado"
+   * e some depois de 5 segundos. Se o total do dia mudar, o botão volta.
+   */
+  const [enviado, setEnviado] = useState<{ dia: string; total: number; sumiu: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!enviado || enviado.sumiu) return;
+    const t = setTimeout(() => setEnviado((e) => (e ? { ...e, sumiu: true } : e)), 5000);
+    return () => clearTimeout(t);
+  }, [enviado]);
 
   /**
    * O que foi tocado nesta tela e ainda pode não ter voltado do banco: vale
@@ -222,6 +233,8 @@ export function AlimentacaoClient({
   const comeramNoDia = pessoas.filter((p) => marcadas.has(chave(p.id, dia))).length;
   const custoDoDia = pessoas.reduce((s, p) => s + (marcadas.get(chave(p.id, dia)) ?? 0), 0);
   const faltamNoDia = ativos.filter((p) => !marcadas.has(chave(p.id, dia)));
+  /** Este dia, com este total, já foi mandado no WhatsApp. */
+  const enviadoAgora = enviado !== null && enviado.dia === dia && enviado.total === comeramNoDia;
 
   // ── o mês ──────────────────────────────────────────────────────────────────
 
@@ -494,16 +507,26 @@ export function AlimentacaoClient({
           {/* Marcou quem comeu: confirma e manda o total de quentinhas no
               WhatsApp. Fica preso embaixo da tela (acima da barra do celular)
               enquanto se rola a lista. */}
-          {comeramNoDia > 0 && (
+          {comeramNoDia > 0 && !(enviadoAgora && enviado?.sumiu) && (
             <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-4 z-10 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmarOpen(true)}
-                className="w-full flex items-center justify-center gap-2 min-h-[52px] rounded-xl bg-emerald-600 text-base font-semibold text-white shadow-lg hover:bg-emerald-700 active:scale-[0.99] transition"
-              >
-                <Check className="w-5 h-5" strokeWidth={3} />
-                Confirmar {comeramNoDia} {comeramNoDia === 1 ? "quentinha" : "quentinhas"}
-              </button>
+              {enviadoAgora ? (
+                <div
+                  role="status"
+                  className="w-full flex items-center justify-center gap-2 min-h-[52px] rounded-xl bg-emerald-600 text-base font-semibold text-white shadow-lg"
+                >
+                  <CheckCheck className="w-5 h-5" strokeWidth={3} />
+                  Relatório enviado
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmarOpen(true)}
+                  className="w-full flex items-center justify-center gap-2 min-h-[52px] rounded-xl bg-emerald-600 text-base font-semibold text-white shadow-lg hover:bg-emerald-700 active:scale-[0.99] transition"
+                >
+                  <Check className="w-5 h-5" strokeWidth={3} />
+                  Confirmar {comeramNoDia} {comeramNoDia === 1 ? "quentinha" : "quentinhas"}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -625,6 +648,7 @@ export function AlimentacaoClient({
         onClose={() => setConfirmarOpen(false)}
         dia={dia}
         total={comeramNoDia}
+        onEnviado={() => setEnviado({ dia, total: comeramNoDia, sumiu: false })}
       />
       <ValorDialog
         open={valorOpen}
