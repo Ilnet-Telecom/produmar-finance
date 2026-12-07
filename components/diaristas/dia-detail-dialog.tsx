@@ -30,6 +30,7 @@ import {
   upperKeepingCaret,
 } from "@/lib/utils";
 import { deleteDiaristaDia, updateDiaristaDia } from "@/app/(app)/diaristas/actions";
+import { confirmarDiaria } from "@/app/(app)/alimentacao/actions";
 import { temServicoAberto } from "@/lib/maquina-na-diaria";
 import { ServicosDeMaquina } from "./servicos-de-maquina";
 import type { DiaristaMaquina, DiaristaObra } from "./lancar-dia-dialog";
@@ -138,6 +139,20 @@ export function DiaDetailDialog({
     });
   }
 
+  /** A diária azul da alimentação vira dia todo (verde) ou meia (amarelo). */
+  function confirmar(meia: boolean) {
+    if (!dia) return;
+    setError(null);
+    startTransition(async () => {
+      const r = await confirmarDiaria(dia.id, meia);
+      if (r && "error" in r) {
+        setError(r.error ?? "Erro ao confirmar");
+        return;
+      }
+      onClose();
+    });
+  }
+
   function handleDelete() {
     if (!dia) return;
     if (
@@ -165,7 +180,9 @@ export function DiaDetailDialog({
             <span
               className={cn(
                 "w-7 h-7 rounded-lg flex items-center justify-center",
-                dia?.half_day
+                dia?.a_confirmar
+                  ? "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
+                  : dia?.half_day
                   ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
                   : "bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400"
               )}
@@ -195,6 +212,32 @@ export function DiaDetailDialog({
 
         {dia && !editing && (
           <div className="space-y-4">
+            {/* Veio da Alimentação (157): a diária entrou com a comida e o fim
+                do expediente diz se foi o dia todo ou meia */}
+            {dia.a_confirmar && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 space-y-2 dark:border-sky-900/60 dark:bg-sky-950/30">
+                <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
+                  Veio da Alimentação — trabalhou o dia todo?
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[false, true].map((meia) => (
+                    <button
+                      key={String(meia)}
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => confirmar(meia)}
+                      className={cn(
+                        "min-h-[52px] rounded-xl text-sm font-semibold active:scale-[0.97] transition disabled:opacity-50",
+                        meia ? "bg-amber-400 text-amber-950" : "bg-emerald-500 text-white"
+                      )}
+                    >
+                      {meia ? "Meia diária" : "Dia todo"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
               <Linha icon={User} label="Colaborador" value={diaristaName} />
               <Linha

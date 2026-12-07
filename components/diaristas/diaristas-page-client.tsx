@@ -686,10 +686,16 @@ export function DiaristasPageClient({
                       <span className="block text-sm font-medium text-slate-600 dark:text-slate-300 tabular-nums">
                         {formatBRL(Number(d.daily_rate))}
                       </span>
-                      {d.half_day && (
-                        <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                          meia diária
+                      {d.a_confirmar ? (
+                        <span className="block text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                          da alimentação · confirmar
                         </span>
+                      ) : (
+                        d.half_day && (
+                          <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            meia diária
+                          </span>
+                        )
                       )}
                     </span>
                   </button>

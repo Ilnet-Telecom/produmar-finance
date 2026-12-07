@@ -8,6 +8,7 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  HardHat,
   Pencil,
   Plus,
   Search,
@@ -23,11 +24,13 @@ import {
   monthCells,
   monthLabel,
 } from "@/components/diaristas/diarista-shared";
-import { marcarRefeicao, marcarVarios } from "@/app/(app)/alimentacao/actions";
-import { PessoaDialog } from "./pessoa-dialog";
+import { marcarRefeicao, marcarVarios, type OndeComeu } from "@/app/(app)/alimentacao/actions";
+import { PessoaDialog, type ColaboradorDaFicha } from "./pessoa-dialog";
+import { OndeComeuDialog, type DiariaDaComida, type ObraDaComida } from "./onde-comeu-dialog";
+import { ConfirmarDiariaDialog } from "./confirmar-diaria-dialog";
 import { ValorDialog } from "./valor-dialog";
 import { ConfirmarQuentinhasDialog } from "./confirmar-dialog";
-import type { AlimentacaoPessoa, AlimentacaoRefeicao } from "@/lib/types";
+import type { AlimentacaoPessoa, AlimentacaoRefeicao, SupplyObraSector } from "@/lib/types";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ALIMENTAÇÃO — quem comeu o bandeco em cada dia (migration 154)
@@ -53,6 +56,13 @@ interface Props {
   migrationPendente: boolean;
   /** O valor de cada refeição hoje (155) — o que entra na marcação nova. */
   valorRefeicao: number;
+  /** As obras em andamento e os setores delas: onde a pessoa trabalhou (157). */
+  obras: ObraDaComida[];
+  setores: SupplyObraSector[];
+  /** O cadastro de Colaboradores, para ligar quem come à ficha (157). */
+  colaboradores: ColaboradorDaFicha[];
+  /** As diárias do mês — a azul (a confirmar) aparece embaixo do nome (157). */
+  diarias: DiariaDaComida[];
 }
 
 const chave = (pessoaId: string, data: string) => `${pessoaId}|${data}`;
@@ -76,6 +86,10 @@ export function AlimentacaoClient({
   podeMarcar,
   migrationPendente,
   valorRefeicao,
+  obras,
+  setores,
+  colaboradores,
+  diarias,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -105,19 +119,82 @@ export function AlimentacaoClient({
   /**
    * O que foi tocado nesta tela e ainda pode não ter voltado do banco: vale
    * por cima do que veio do servidor, para a marcação aparecer na hora.
+   * O valor é onde a pessoa trabalhou (157); null = desmarcou.
    */
-  const [ajustes, setAjustes] = useState<Map<string, boolean>>(new Map());
+  const [ajustes, setAjustes] = useState<Map<string, OndeComeu | null>>(new Map());
+
+  /** Para quem a escolha da obra foi aberta: uma pessoa ou vários de uma vez. */
+  const [escolhendo, setEscolhendo] = useState<
+    { tipo: "um"; pessoa: AlimentacaoPessoa } | { tipo: "varios"; lista: AlimentacaoPessoa[] } | null
+  >(null);
+  /** A última obra escolhida nesta tela — atalho para quem ainda não tem histórico. */
+  const [ultimaEscolha, setUltimaEscolha] = useState<OndeComeu | null>(null);
+  /** A diária azul aberta para confirmar (dia todo ou meia). */
+  const [confirmandoDiaria, setConfirmandoDiaria] = useState<
+    { diaId: string; nome: string; data: string } | null
+  >(null);
+  /** Diárias confirmadas nesta tela, antes de o servidor devolver: id → meia? */
+  const [confirmadas, setConfirmadas] = useState<Map<string, boolean>>(new Map());
 
   /** Quem comeu em cada dia → quanto custou a refeição (155). */
   const marcadas = useMemo(() => {
     const m = new Map(refeicoes.map((r) => [chave(r.pessoa_id, r.data), Number(r.valor)]));
-    ajustes.forEach((comeu, k) => {
+    ajustes.forEach((onde, k) => {
       // a marcação nova leva o valor de hoje, como o servidor grava
-      if (comeu) m.set(k, m.get(k) ?? valorRefeicao);
+      if (onde) m.set(k, m.get(k) ?? valorRefeicao);
       else m.delete(k);
     });
     return m;
   }, [refeicoes, ajustes, valorRefeicao]);
+
+  /** Onde cada um trabalhou no dia em que comeu (157). */
+  const ondeComeu = useMemo(() => {
+    const m = new Map<string, OndeComeu>();
+    refeicoes.forEach((r) => {
+      if (r.obra_id)
+        m.set(chave(r.pessoa_id, r.data), { obra_id: r.obra_id, sector_id: r.sector_id ?? null });
+    });
+    ajustes.forEach((onde, k) => {
+      if (onde) {
+        // marcação que já existia no banco fica com a obra que tinha
+        if (!m.has(k)) m.set(k, onde);
+      } else m.delete(k);
+    });
+    return m;
+  }, [refeicoes, ajustes]);
+
+  const nomeObra = useMemo(() => new Map(obras.map((o) => [o.id, o.name])), [obras]);
+  const nomeSetor = useMemo(() => new Map(setores.map((s) => [s.id, s.name])), [setores]);
+
+  /** A diária de cada colaborador em cada dia: "diaristaId|data" → diária. */
+  const diariaPorDia = useMemo(() => {
+    const m = new Map<string, DiariaDaComida>();
+    diarias.forEach((d) => {
+      const meia = confirmadas.get(d.id);
+      m.set(
+        chave(d.diarista_id, d.work_date),
+        meia === undefined ? d : { ...d, a_confirmar: false, half_day: meia }
+      );
+    });
+    return m;
+  }, [diarias, confirmadas]);
+
+  /** Fichas de Colaboradores já ligadas a alguém da lista. */
+  const fichasUsadas = useMemo(
+    () => new Set(pessoas.map((p) => p.diarista_id).filter(Boolean) as string[]),
+    [pessoas]
+  );
+
+  /** Onde a pessoa comeu da última vez (até o dia da tela), para o atalho. */
+  function ultimaDe(pessoaId: string): OndeComeu | null {
+    let melhor: { data: string; onde: OndeComeu } | null = null;
+    ondeComeu.forEach((onde, k) => {
+      const [pid, data] = k.split("|");
+      if (pid !== pessoaId || data > dia) return;
+      if (!melhor || data > melhor.data) melhor = { data, onde };
+    });
+    return (melhor as { data: string; onde: OndeComeu } | null)?.onde ?? ultimaEscolha;
+  }
 
   const [ano, mes] = dia.split("-").map(Number);
   const mesDaTela = dia.slice(0, 7);
@@ -160,13 +237,20 @@ export function AlimentacaoClient({
 
   // ── marcação ───────────────────────────────────────────────────────────────
 
+  /**
+   * Tocou no nome: quem já comeu é desmarcado na hora; quem não comeu abre a
+   * escolha da obra e do setor (157) — a marcação sai depois dela.
+   */
   function alternar(p: AlimentacaoPessoa) {
     if (!podeMarcar) return;
     const k = chave(p.id, dia);
-    const comeu = !marcadas.has(k);
     setErro(null);
-    setAjustes((m) => new Map(m).set(k, comeu));
-    marcarRefeicao(p.id, dia, comeu)
+    if (!marcadas.has(k)) {
+      setEscolhendo({ tipo: "um", pessoa: p });
+      return;
+    }
+    setAjustes((m) => new Map(m).set(k, null));
+    marcarRefeicao(p.id, dia, false)
       .then((r) => {
         const falha = actionError(r);
         if (falha) desfazer([k], falha);
@@ -174,19 +258,45 @@ export function AlimentacaoClient({
       .catch(() => desfazer([k], "Não deu para salvar a marcação. Confira a internet."));
   }
 
+  function marcarUm(p: AlimentacaoPessoa, onde: OndeComeu) {
+    const k = chave(p.id, dia);
+    setAjustes((m) => new Map(m).set(k, onde));
+    marcarRefeicao(p.id, dia, true, onde)
+      .then((r) => {
+        const falha = actionError(r);
+        if (falha) desfazer([k], falha);
+      })
+      .catch(() => desfazer([k], "Não deu para salvar a marcação. Confira a internet."));
+  }
+
+  /** Escolheu a obra (e o setor): marca quem estava esperando. */
+  function escolheuOnde(onde: OndeComeu) {
+    const alvo = escolhendo;
+    setEscolhendo(null);
+    setUltimaEscolha(onde);
+    if (!alvo) return;
+    if (alvo.tipo === "um") marcarUm(alvo.pessoa, onde);
+    else marcarVarios_(alvo.lista, onde);
+  }
+
   function marcarTodos(lista: AlimentacaoPessoa[]) {
     const faltam = lista.filter((p) => !marcadas.has(chave(p.id, dia)));
     if (faltam.length === 0) return;
-    const ks = faltam.map((p) => chave(p.id, dia));
     setErro(null);
+    setEscolhendo({ tipo: "varios", lista: faltam });
+  }
+
+  function marcarVarios_(faltam: AlimentacaoPessoa[], onde: OndeComeu) {
+    const ks = faltam.map((p) => chave(p.id, dia));
     setAjustes((m) => {
       const n = new Map(m);
-      ks.forEach((k) => n.set(k, true));
+      ks.forEach((k) => n.set(k, onde));
       return n;
     });
     marcarVarios(
       faltam.map((p) => p.id),
-      dia
+      dia,
+      onde
     )
       .then((r) => {
         const falha = actionError(r);
@@ -439,17 +549,25 @@ export function AlimentacaoClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {listaDoDia.map((p) => {
                 const comeu = marcadas.has(chave(p.id, dia));
+                const onde = ondeComeu.get(chave(p.id, dia));
+                const ondeTexto = onde
+                  ? [nomeObra.get(onde.obra_id) ?? "obra encerrada", onde.sector_id ? nomeSetor.get(onde.sector_id) : null]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : null;
+                const diaria = p.diarista_id ? diariaPorDia.get(chave(p.diarista_id, dia)) : undefined;
                 return (
                   <div
                     key={p.id}
                     className={cn(
-                      "flex items-stretch rounded-xl border overflow-hidden transition-colors",
+                      "rounded-xl border overflow-hidden transition-colors",
                       comeu
                         ? "border-orange-300 bg-orange-50 dark:border-orange-800 dark:bg-orange-950/30"
                         : "border-produmar-100/60 bg-white dark:border-slate-800 dark:bg-slate-900",
                       !p.ativo && "border-dashed opacity-75"
                     )}
                   >
+                    <div className="flex items-stretch">
                     <button
                       type="button"
                       onClick={() => alternar(p)}
@@ -476,6 +594,12 @@ export function AlimentacaoClient({
                           {!p.ativo ? " · arquivado" : ""}
                           {p.observacao ? ` · ${p.observacao}` : ""}
                         </span>
+                        {comeu && ondeTexto && (
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-produmar-700 dark:text-produmar-300 truncate">
+                            <HardHat className="w-3 h-3 flex-shrink-0" />
+                            <span className="truncate">{ondeTexto}</span>
+                          </span>
+                        )}
                       </span>
                     </button>
                     {podeMarcar && (
@@ -487,6 +611,36 @@ export function AlimentacaoClient({
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
+                    )}
+                    </div>
+                    {/* A diária que veio da comida (157): azul até alguém dizer,
+                        no fim do expediente, se foi o dia todo ou meia */}
+                    {diaria && diaria.origem === "alimentacao" && (
+                      diaria.a_confirmar ? (
+                        <button
+                          type="button"
+                          disabled={!podeMarcar}
+                          onClick={() =>
+                            setConfirmandoDiaria({ diaId: diaria.id, nome: p.nome, data: dia })
+                          }
+                          className="w-full flex items-center justify-center gap-1.5 min-h-[40px] bg-sky-500 text-xs font-semibold text-white active:bg-sky-600 disabled:opacity-80"
+                        >
+                          <CalendarDays className="w-3.5 h-3.5" />
+                          Diária a confirmar — dia todo ou meia?
+                        </button>
+                      ) : (
+                        <div
+                          className={cn(
+                            "w-full flex items-center justify-center gap-1.5 min-h-[32px] text-[11px] font-semibold",
+                            diaria.half_day
+                              ? "bg-amber-400 text-amber-950"
+                              : "bg-emerald-500 text-white"
+                          )}
+                        >
+                          <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                          {diaria.half_day ? "Meia diária confirmada" : "Diária confirmada — dia todo"}
+                        </div>
+                      )
                     )}
                   </div>
                 );
@@ -642,7 +796,39 @@ export function AlimentacaoClient({
         </div>
       )}
 
-      <PessoaDialog open={dialogOpen} onClose={() => setDialogOpen(false)} pessoa={editando} />
+      <PessoaDialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        pessoa={editando}
+        colaboradores={colaboradores}
+        fichasUsadas={fichasUsadas}
+      />
+      <OndeComeuDialog
+        open={escolhendo !== null}
+        onClose={() => setEscolhendo(null)}
+        quem={
+          escolhendo?.tipo === "um"
+            ? escolhendo.pessoa.nome
+            : `os ${escolhendo?.lista.length ?? 0}`
+        }
+        plural={escolhendo?.tipo === "varios"}
+        ehHoje={dia === hoje}
+        obras={obras}
+        setores={setores}
+        ultima={escolhendo?.tipo === "um" ? ultimaDe(escolhendo.pessoa.id) : ultimaEscolha}
+        onEscolher={escolheuOnde}
+      />
+      <ConfirmarDiariaDialog
+        open={confirmandoDiaria !== null}
+        onClose={() => setConfirmandoDiaria(null)}
+        diaId={confirmandoDiaria?.diaId ?? null}
+        nome={confirmandoDiaria?.nome ?? ""}
+        data={confirmandoDiaria?.data ?? ""}
+        onConfirmado={(meia) => {
+          const id = confirmandoDiaria?.diaId;
+          if (id) setConfirmadas((m) => new Map(m).set(id, meia));
+        }}
+      />
       <ConfirmarQuentinhasDialog
         open={confirmarOpen}
         onClose={() => setConfirmarOpen(false)}

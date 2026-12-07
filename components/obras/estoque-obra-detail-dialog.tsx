@@ -783,7 +783,12 @@ export function SupplyObraDetailDialog({
                   // A despesa e o material se corrigem aqui mesmo (o material
                   // mexendo no estoque junto). A diária é do módulo
                   // Colaboradores e o serviço, de "Serviços": cada um na sua.
-                  const corrigir = ehDespesa
+                  // As quentinhas do dia (157) vêm da Alimentação e o banco
+                  // refaz a linha a cada marcação: não se corrige aqui.
+                  const daAlimentacao = ehDespesa && (l.notes ?? "").startsWith("Vem da Alimentação");
+                  const corrigir = daAlimentacao
+                    ? null
+                    : ehDespesa
                     ? () => abrirDespesa(l)
                     : l.kind === "material"
                       ? () => onMaterial(obra!, l)

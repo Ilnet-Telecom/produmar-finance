@@ -19,6 +19,7 @@ import {
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { apagarPessoa, arquivarPessoa, salvarPessoa } from "@/app/(app)/alimentacao/actions";
 import type { AlimentacaoPessoa } from "@/lib/types";
 
@@ -29,10 +30,17 @@ import type { AlimentacaoPessoa } from "@/lib/types";
 // parte do cadastro de Colaboradores — quem fez uma diária só também come.
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Campo = "nome" | "observacao";
+type Campo = "nome" | "observacao" | "diarista_id";
 type Dados = Record<Campo, string>;
 
-const PASSOS: PassoDef<Campo>[] = [
+/** A ficha de Colaboradores, do jeito enxuto que esta tela precisa (157). */
+export interface ColaboradorDaFicha {
+  id: string;
+  name: string;
+  profession?: string | null;
+}
+
+const PASSOS_TEXTO: PassoDef<Campo>[] = [
   {
     campo: "nome",
     secao: "Quem come",
@@ -57,20 +65,89 @@ interface Props {
   onClose: () => void;
   /** Pessoa em edição — null põe alguém novo na lista. */
   pessoa: AlimentacaoPessoa | null;
+  /** O cadastro de Colaboradores, para ligar a pessoa à ficha (157). */
+  colaboradores: ColaboradorDaFicha[];
+  /** Fichas já ligadas a outra pessoa da lista — não aparecem para escolher. */
+  fichasUsadas: Set<string>;
 }
 
-export function PessoaDialog({ open, onClose, pessoa }: Props) {
+export function PessoaDialog({ open, onClose, pessoa, colaboradores, fichasUsadas }: Props) {
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
-  const [dados, setDados] = useState<Dados>({ nome: "", observacao: "" });
+  const [dados, setDados] = useState<Dados>({ nome: "", observacao: "", diarista_id: "" });
 
   useEffect(() => {
     if (!open) return;
-    setDados({ nome: pessoa?.nome ?? "", observacao: pessoa?.observacao ?? "" });
+    setDados({
+      nome: pessoa?.nome ?? "",
+      observacao: pessoa?.observacao ?? "",
+      diarista_id: pessoa?.diarista_id ?? "",
+    });
     setErro(null);
   }, [open, pessoa]);
 
-  const passosDef = useMemo(() => PASSOS, []);
+  /** As fichas livres: a desta pessoa e as que ninguém da lista usa ainda. */
+  const livres = useMemo(
+    () =>
+      colaboradores.filter((c) => c.id === pessoa?.diarista_id || !fichasUsadas.has(c.id)),
+    [colaboradores, fichasUsadas, pessoa]
+  );
+
+  const passosDef = useMemo<PassoDef<Campo>[]>(
+    () => [
+      ...PASSOS_TEXTO,
+      {
+        campo: "diarista_id",
+        secao: "Quem come",
+        pergunta: "Tem ficha em Colaboradores?",
+        tipo: "especial",
+        mostrar: (v) =>
+          v
+            ? colaboradores.find((c) => c.id === v)?.name ?? "Ficha não encontrada"
+            : "Não — só come",
+        especial: (valor, mudar, avancar) => (
+          <div className="space-y-3">
+            <SearchableSelect
+              items={livres}
+              value={valor}
+              onChange={(id) => {
+                mudar(id);
+                avancar();
+              }}
+              getId={(c) => c.id}
+              getLabel={(c) => c.name}
+              getDetalhe={(c) => c.profession}
+              placeholder="Toque para escolher a ficha..."
+              searchPlaceholder="Buscar colaborador..."
+              telaCheia
+              titulo="Ficha do colaborador"
+              emptyMessage="Nenhum colaborador livre"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                mudar("");
+                avancar();
+              }}
+              className={cn(
+                "w-full min-h-[48px] rounded-xl border text-sm font-semibold transition-colors",
+                !valor
+                  ? "bg-slate-600 border-slate-600 text-white dark:bg-slate-500 dark:border-slate-500"
+                  : "bg-white border-slate-200 text-slate-600 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300"
+              )}
+            >
+              Não — só come
+            </button>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Com a ficha ligada, marcar a comida dele numa obra já lança a diária do dia
+              (azul), para confirmar no fim do expediente se foi o dia todo ou meia.
+            </p>
+          </div>
+        ),
+      },
+    ],
+    [colaboradores, livres]
+  );
   const fluxo = usePassoAPasso(passosDef, dados, open, !!pessoa);
   const { passo, passos, idx } = fluxo;
 
@@ -85,6 +162,7 @@ export function PessoaDialog({ open, onClose, pessoa }: Props) {
         await salvarPessoa(pessoa?.id ?? null, {
           nome: dados.nome,
           observacao: dados.observacao,
+          diarista_id: dados.diarista_id || null,
         })
       );
       if (falha) {
@@ -145,7 +223,7 @@ export function PessoaDialog({ open, onClose, pessoa }: Props) {
             onVoltar={fluxo.voltar}
             onRevisao={fluxo.irParaRevisao}
             daRevisao={fluxo.daRevisao}
-            rodape="Esta lista é só da comida — não entra no cadastro de Colaboradores."
+            rodape="Esta lista é da comida. Quem tem ficha em Colaboradores pode ser ligado a ela."
           />
         ) : (
           <div className="space-y-4">

@@ -1704,6 +1704,11 @@ export interface SupplyObraDespesa {
   /** Comprovante no bucket attachments. */
   photo_path: string | null;
   notes: string | null;
+  /**
+   * Preenchido = as quentinhas da obra neste dia, mantidas pela Alimentação
+   * (157). Não se edita na mão: o banco refaz a cada marcação.
+   */
+  alimentacao_dia?: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -2154,6 +2159,13 @@ export interface DiaristaDia {
    * é o que mantém o dia verde/amarelo no calendário; preenchido pinta cinza.
    */
   acerto_id?: string | null;
+  /** 'alimentacao' = entrou junto com a comida (157); nulo = lançada no calendário. */
+  origem?: string | null;
+  /**
+   * Diária da alimentação que ainda espera o "dia todo" ou "meia diária" do
+   * fim do expediente (157): fica AZUL no calendário.
+   */
+  a_confirmar?: boolean;
   /** Nome de quem marcou o dia, gravado no lançamento. */
   registered_by_name: string | null;
   /**
@@ -3225,6 +3237,11 @@ export interface AlimentacaoPessoa {
   nome: string;
   observacao: string | null;
   ativo: boolean;
+  /**
+   * A ficha do colaborador desta pessoa (157): marcar a comida dela numa obra
+   * lança a diária azul, a confirmar no fim do expediente.
+   */
+  diarista_id?: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -3235,4 +3252,7 @@ export interface AlimentacaoRefeicao {
   data: string;
   /** Quanto custou — o valor da refeição no dia em que foi marcada (155). */
   valor: number;
+  /** A obra que paga a refeição e onde a pessoa trabalhou (157). */
+  obra_id?: string | null;
+  sector_id?: string | null;
 }

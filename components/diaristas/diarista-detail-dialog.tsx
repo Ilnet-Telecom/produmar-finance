@@ -412,10 +412,16 @@ export function DiaristaDetailDialog({
                           <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                             {formatBRL(Number(d.daily_rate))}
                           </span>
-                          {d.half_day && (
-                            <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                              meia
+                          {d.a_confirmar ? (
+                            <span className="block text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                              confirmar
                             </span>
+                          ) : (
+                            d.half_day && (
+                              <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                meia
+                              </span>
+                            )
                           )}
                           {temServicoAberto(d) && (
                             <span className="block text-[10px] font-semibold text-orange-600 dark:text-orange-400">

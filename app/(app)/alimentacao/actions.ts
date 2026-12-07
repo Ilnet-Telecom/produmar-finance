@@ -71,7 +71,12 @@ export async function salvarValorRefeicao(valor: number): Promise<Simples> {
 /** Põe alguém na lista de quem come, ou corrige o nome e o recado. */
 export async function salvarPessoa(
   id: string | null,
-  p: { nome: string; observacao: string | null }
+  p: {
+    nome: string;
+    observacao: string | null;
+    /** A ficha do colaborador (157). undefined = não mexe; null = desliga. */
+    diarista_id?: string | null;
+  }
 ): Promise<Resultado> {
   const nome = p.nome.trim().replace(/\s+/g, " ").toUpperCase();
   if (!nome) return { error: "Escreva o nome." };
@@ -80,7 +85,8 @@ export async function salvarPessoa(
   const user = await usuario(supabase);
   if (!user) return { error: "Não autenticado" };
 
-  const linha = { nome, observacao: p.observacao?.trim() || null };
+  const linha: Record<string, unknown> = { nome, observacao: p.observacao?.trim() || null };
+  if (p.diarista_id !== undefined) linha.diarista_id = p.diarista_id || null;
   const { data, error } = id
     ? await supabase.from("alimentacao_pessoas").update(linha).eq("id", id).select("id").single()
     : await supabase
@@ -88,7 +94,13 @@ export async function salvarPessoa(
         .insert({ ...linha, created_by: user.id })
         .select("id")
         .single();
-  if (error) return { error: erroDaAlimentacao(error) };
+  if (error) {
+    if (error.code === "23505")
+      return { error: "Este colaborador já está ligado a outra pessoa da lista." };
+    if (error.code === "PGRST204" || /diarista_id/i.test(error.message))
+      return { error: "Rode a migration 157 no Supabase para ligar a pessoa à ficha do colaborador" };
+    return { error: erroDaAlimentacao(error) };
+  }
 
   revalidatePath("/alimentacao");
   return { ok: true, id: (data as { id: string }).id };
@@ -130,13 +142,50 @@ export async function apagarPessoa(id: string): Promise<Simples> {
   return { ok: true };
 }
 
-/** Marca (comeu) ou desmarca uma pessoa num dia. */
+/** Onde a pessoa trabalhou no dia em que comeu (157). */
+export interface OndeComeu {
+  obra_id: string;
+  sector_id: string | null;
+}
+
+/** Sem a 157 no banco, as colunas da obra não existem. */
+function erroDaMarcacao(error: { code?: string; message: string }): string {
+  if (
+    error.code === "PGRST204" ||
+    error.code === "42703" ||
+    /(obra_id|sector_id).*(column|schema cache)|(column|schema cache).*(obra_id|sector_id)/i.test(
+      error.message
+    )
+  )
+    return "Rode a migration 157 no Supabase para mandar a comida para a obra";
+  return erroDaAlimentacao(error);
+}
+
+/**
+ * Tudo o que a marcação mexe fora da Alimentação: a despesa da obra (Obras) e
+ * a diária azul na ficha do colaborador (Colaboradores). O banco faz as duas
+ * coisas sozinho (157).
+ */
+function revalidarTudo() {
+  revalidatePath("/alimentacao");
+  revalidatePath("/diaristas");
+  revalidatePath("/tecnico/diaristas");
+  revalidatePath("/obras");
+}
+
+/**
+ * Marca (comeu) ou desmarca uma pessoa num dia. Marcar diz também a obra e o
+ * setor: a refeição vira despesa da obra e, se a pessoa tem ficha de
+ * colaborador, a diária do dia entra azul, a confirmar (157).
+ */
 export async function marcarRefeicao(
   pessoaId: string,
   data: string,
-  comeu: boolean
+  comeu: boolean,
+  onde?: OndeComeu | null
 ): Promise<Simples> {
   if (!pessoaId || !DATA.test(data)) return { error: "Dia inválido." };
+  if (comeu && !onde?.obra_id) return { error: "Escolha a obra em que ele trabalhou." };
   const supabase = createClient();
   const user = await usuario(supabase);
   if (!user) return { error: "Não autenticado" };
@@ -144,26 +193,36 @@ export async function marcarRefeicao(
   const { error } = comeu
     ? // o mesmo dia não conta duas vezes: a unique do banco segura, e o
       // ignoreDuplicates faz a segunda marcação passar sem erro
-      await supabase
-        .from("alimentacao_refeicoes")
-        .upsert(
-          { pessoa_id: pessoaId, data, valor: await valorDaRefeicao(supabase), created_by: user.id },
-          { onConflict: "pessoa_id,data", ignoreDuplicates: true }
-        )
+      await supabase.from("alimentacao_refeicoes").upsert(
+        {
+          pessoa_id: pessoaId,
+          data,
+          valor: await valorDaRefeicao(supabase),
+          obra_id: onde!.obra_id,
+          sector_id: onde!.sector_id || null,
+          created_by: user.id,
+        },
+        { onConflict: "pessoa_id,data", ignoreDuplicates: true }
+      )
     : await supabase
         .from("alimentacao_refeicoes")
         .delete()
         .eq("pessoa_id", pessoaId)
         .eq("data", data);
-  if (error) return { error: erroDaAlimentacao(error) };
+  if (error) return { error: erroDaMarcacao(error) };
 
-  revalidatePath("/alimentacao");
+  revalidarTudo();
   return { ok: true };
 }
 
-/** "Todos comeram": marca de uma vez quem ainda não estava marcado no dia. */
-export async function marcarVarios(pessoaIds: string[], data: string): Promise<Simples> {
+/** "Marcar os outros": marca de uma vez quem ainda não estava marcado no dia, todos na mesma obra. */
+export async function marcarVarios(
+  pessoaIds: string[],
+  data: string,
+  onde: OndeComeu
+): Promise<Simples> {
   if (!DATA.test(data)) return { error: "Dia inválido." };
+  if (!onde?.obra_id) return { error: "Escolha a obra em que eles trabalharam." };
   const ids = [...new Set(pessoaIds.filter(Boolean))];
   if (ids.length === 0) return { ok: true };
   const supabase = createClient();
@@ -172,11 +231,44 @@ export async function marcarVarios(pessoaIds: string[], data: string): Promise<S
 
   const valor = await valorDaRefeicao(supabase);
   const { error } = await supabase.from("alimentacao_refeicoes").upsert(
-    ids.map((pessoa_id) => ({ pessoa_id, data, valor, created_by: user.id })),
+    ids.map((pessoa_id) => ({
+      pessoa_id,
+      data,
+      valor,
+      obra_id: onde.obra_id,
+      sector_id: onde.sector_id || null,
+      created_by: user.id,
+    })),
     { onConflict: "pessoa_id,data", ignoreDuplicates: true }
   );
-  if (error) return { error: erroDaAlimentacao(error) };
+  if (error) return { error: erroDaMarcacao(error) };
 
-  revalidatePath("/alimentacao");
+  revalidarTudo();
+  return { ok: true };
+}
+
+/**
+ * Fim do expediente: a diária azul que veio da alimentação vira dia todo
+ * (verde) ou meia diária (amarelo, valendo metade). Quem faz a conta é o
+ * banco (157), com o valor que foi congelado no dia.
+ */
+export async function confirmarDiaria(diaId: string, meia: boolean): Promise<Simples> {
+  if (!diaId) return { error: "Diária não encontrada." };
+  const supabase = createClient();
+  const user = await usuario(supabase);
+  if (!user) return { error: "Não autenticado" };
+
+  const { error } = await supabase.rpc("confirmar_diaria_alimentacao", {
+    p_dia: diaId,
+    p_meia: meia,
+  });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883")
+      return { error: "Rode a migration 157 no Supabase para confirmar a diária" };
+    if (error.code === "42501") return { error: "Seu usuário não pode confirmar diárias" };
+    return { error: error.message };
+  }
+
+  revalidarTudo();
   return { ok: true };
 }

@@ -110,6 +110,10 @@ interface CalendarProps {
  * Depois do acerto o dia fica CINZA (migration 068): cor forte quer dizer "ainda
  * devo esse dia", cinza quer dizer "já paguei".
  *
+ * AZUL-CLARO é a diária que entrou junto com a comida (Alimentação, migration
+ * 157) e ainda espera o "dia todo" ou "meia diária" do fim do expediente.
+ * Confirmada, fica verde ou amarela como qualquer outra.
+ *
  * LARANJA é serviço de máquina aberto (migration 133): falta o horímetro final.
  * Ganha de todas as outras cores, porque é o único dia que pede uma ação.
  *
@@ -182,6 +186,8 @@ export function DiaristaCalendar({
                 dia
                   ? aberto
                     ? " — serviço de máquina aberto"
+                    : dia.a_confirmar
+                    ? " — diária da alimentação, falta confirmar"
                     : dia.acerto_id
                     ? " — já acertado"
                     : dia.half_day
@@ -200,6 +206,10 @@ export function DiaristaCalendar({
                 dia
                   ? aberto
                     ? "bg-orange-500 border-orange-500 text-white"
+                    : dia.a_confirmar
+                    ? // veio da alimentação e falta o fim do expediente dizer
+                      // se foi dia todo ou meia (157)
+                      "bg-sky-400 border-sky-400 text-white"
                     : dia.acerto_id
                     ? // já acertado: cinza. A cor forte quer dizer "ainda devo"
                       // — depois de pago o dia apaga e some do que se deve
@@ -225,6 +235,7 @@ export function DiaristaCalendar({
         <Legenda className="bg-produmar-600" label="marcado agora" />
         <Legenda className="bg-emerald-500" label="dia inteiro" />
         <Legenda className="bg-amber-400" label="meia diária" />
+        <Legenda className="bg-sky-400" label="da alimentação · confirmar" />
         <Legenda className="bg-orange-500" label="serviço aberto" />
         <Legenda className="bg-slate-300 dark:bg-slate-600" label="já acertado" />
       </div>
