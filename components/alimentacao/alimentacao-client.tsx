@@ -545,7 +545,8 @@ export function AlimentacaoClient({
               <p className="text-xs text-amber-900 dark:text-amber-200">
                 <span className="font-semibold">Comida sem obra</span> — marcada antes de a
                 obra existir. Pondo a obra, a quentinha vira custo da obra e a diária azul
-                entra para quem tem ficha.
+                entra para quem tem ficha — menos em semana já acertada, que fica como
+                está.
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {diasSemObra.map((d) => (
