@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HardHat,
+  MapPin,
   Pencil,
   Plus,
   Search,
@@ -24,7 +25,12 @@ import {
   monthCells,
   monthLabel,
 } from "@/components/diaristas/diarista-shared";
-import { marcarRefeicao, marcarVarios, type OndeComeu } from "@/app/(app)/alimentacao/actions";
+import {
+  marcarRefeicao,
+  marcarVarios,
+  porObraNaComida,
+  type OndeComeu,
+} from "@/app/(app)/alimentacao/actions";
 import { PessoaDialog, type ColaboradorDaFicha } from "./pessoa-dialog";
 import { OndeComeuDialog, type DiariaDaComida, type ObraDaComida } from "./onde-comeu-dialog";
 import { ConfirmarDiariaDialog } from "./confirmar-diaria-dialog";
@@ -124,8 +130,13 @@ export function AlimentacaoClient({
   const [ajustes, setAjustes] = useState<Map<string, OndeComeu | null>>(new Map());
 
   /** Para quem a escolha da obra foi aberta: uma pessoa ou vários de uma vez. */
+  // "obra" = a comida já está marcada, mas sem obra (dias de antes da 157):
+  // a escolha só põe a obra, sem desmarcar ninguém (159)
   const [escolhendo, setEscolhendo] = useState<
-    { tipo: "um"; pessoa: AlimentacaoPessoa } | { tipo: "varios"; lista: AlimentacaoPessoa[] } | null
+    | { tipo: "um"; pessoa: AlimentacaoPessoa }
+    | { tipo: "varios"; lista: AlimentacaoPessoa[] }
+    | { tipo: "obra"; lista: AlimentacaoPessoa[] }
+    | null
   >(null);
   /** A última obra escolhida nesta tela — atalho para quem ainda não tem histórico. */
   const [ultimaEscolha, setUltimaEscolha] = useState<OndeComeu | null>(null);
@@ -276,7 +287,28 @@ export function AlimentacaoClient({
     setUltimaEscolha(onde);
     if (!alvo) return;
     if (alvo.tipo === "um") marcarUm(alvo.pessoa, onde);
+    else if (alvo.tipo === "obra") porObra(alvo.lista, onde);
     else marcarVarios_(alvo.lista, onde);
+  }
+
+  /** Comida já marcada sem obra (dias antigos): ganha a obra, sem desmarcar. */
+  function porObra(lista: AlimentacaoPessoa[], onde: OndeComeu) {
+    const ks = lista.map((p) => chave(p.id, dia));
+    setAjustes((m) => {
+      const n = new Map(m);
+      ks.forEach((k) => n.set(k, onde));
+      return n;
+    });
+    porObraNaComida(
+      lista.map((p) => p.id),
+      dia,
+      onde
+    )
+      .then((r) => {
+        const falha = actionError(r);
+        if (falha) desfazer(ks, falha);
+      })
+      .catch(() => desfazer(ks, "Não deu para salvar a obra. Confira a internet."));
   }
 
   function marcarTodos(lista: AlimentacaoPessoa[]) {
@@ -343,6 +375,19 @@ export function AlimentacaoClient({
   const comeramNoDia = pessoas.filter((p) => marcadas.has(chave(p.id, dia))).length;
   const custoDoDia = pessoas.reduce((s, p) => s + (marcadas.get(chave(p.id, dia)) ?? 0), 0);
   const faltamNoDia = ativos.filter((p) => !marcadas.has(chave(p.id, dia)));
+  /** Comeram neste dia, mas a marcação é de antes da obra (157): falta a obra. */
+  const semObraNoDia = pessoas.filter(
+    (p) => marcadas.has(chave(p.id, dia)) && !ondeComeu.has(chave(p.id, dia))
+  );
+  /** Os dias do mês da tela com comida sem obra — atalho para ir em cada um. */
+  const diasSemObra = useMemo(() => {
+    const dias = new Set<string>();
+    marcadas.forEach((_, k) => {
+      const data = k.split("|")[1];
+      if (data?.startsWith(mesDaTela) && !ondeComeu.has(k)) dias.add(data);
+    });
+    return [...dias].sort();
+  }, [marcadas, ondeComeu, mesDaTela]);
   /** Este dia, com este total, já foi mandado no WhatsApp. */
   const enviadoAgora = enviado !== null && enviado.dia === dia && enviado.total === comeramNoDia;
 
@@ -493,6 +538,53 @@ export function AlimentacaoClient({
             </div>
           </div>
 
+          {/* Dias de antes da obra (157): a comida está marcada, falta dizer a
+              obra — sem ela não vira custo da obra nem lança a diária azul */}
+          {podeMarcar && diasSemObra.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30 p-3 space-y-2">
+              <p className="text-xs text-amber-900 dark:text-amber-200">
+                <span className="font-semibold">Comida sem obra</span> — marcada antes de a
+                obra existir. Pondo a obra, a quentinha vira custo da obra e a diária azul
+                entra para quem tem ficha.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {diasSemObra.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => irParaDia(d)}
+                    className={cn(
+                      "min-w-[40px] h-9 px-2 rounded-lg border text-sm font-semibold tabular-nums transition-colors",
+                      d === dia
+                        ? "bg-amber-500 border-amber-500 text-white"
+                        : "bg-white border-amber-300 text-amber-800 dark:bg-slate-900 dark:border-amber-800 dark:text-amber-300"
+                    )}
+                  >
+                    {Number(d.slice(8))}
+                  </button>
+                ))}
+              </div>
+              {semObraNoDia.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErro(null);
+                    setEscolhendo({ tipo: "obra", lista: semObraNoDia });
+                  }}
+                  className="w-full flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-amber-500 text-sm font-semibold text-white active:bg-amber-600"
+                >
+                  <MapPin className="w-4 h-4" />
+                  Pôr a mesma obra nos {semObraNoDia.length} deste dia
+                </button>
+              )}
+              {semObraNoDia.length === 0 && (
+                <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                  Este dia já está com a obra de todos. Toque num dia acima.
+                </p>
+              )}
+            </div>
+          )}
+
           {pessoas.length > 8 && (
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -613,6 +705,20 @@ export function AlimentacaoClient({
                       </button>
                     )}
                     </div>
+                    {/* Comida de antes da obra: escolhe só a obra desta pessoa */}
+                    {comeu && !onde && podeMarcar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setErro(null);
+                          setEscolhendo({ tipo: "obra", lista: [p] });
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 min-h-[40px] bg-amber-500 text-xs font-semibold text-white active:bg-amber-600"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        Sem obra — escolher onde trabalhou
+                      </button>
+                    )}
                     {/* A diária que veio da comida (157): azul até alguém dizer,
                         no fim do expediente, se foi o dia todo ou meia */}
                     {diaria && diaria.origem === "alimentacao" && (
@@ -809,13 +915,21 @@ export function AlimentacaoClient({
         quem={
           escolhendo?.tipo === "um"
             ? escolhendo.pessoa.nome
-            : `os ${escolhendo?.lista.length ?? 0}`
+            : escolhendo?.lista.length === 1
+              ? escolhendo.lista[0].nome
+              : `os ${escolhendo?.lista.length ?? 0}`
         }
-        plural={escolhendo?.tipo === "varios"}
+        plural={escolhendo !== null && escolhendo.tipo !== "um" && escolhendo.lista.length > 1}
         ehHoje={dia === hoje}
         obras={obras}
         setores={setores}
-        ultima={escolhendo?.tipo === "um" ? ultimaDe(escolhendo.pessoa.id) : ultimaEscolha}
+        ultima={
+          escolhendo?.tipo === "um"
+            ? ultimaDe(escolhendo.pessoa.id)
+            : escolhendo?.tipo === "obra" && escolhendo.lista.length === 1
+              ? ultimaDe(escolhendo.lista[0].id)
+              : ultimaEscolha
+        }
         onEscolher={escolheuOnde}
       />
       <ConfirmarDiariaDialog

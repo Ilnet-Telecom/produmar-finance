@@ -248,6 +248,37 @@ export async function marcarVarios(
 }
 
 /**
+ * Dias antigos: a comida que foi marcada antes da 157 ficou SEM obra. Aqui ela
+ * ganha a obra e o setor sem desmarcar ninguém — o banco refaz a despesa da
+ * obra e lança a diária azul de quem tem ficha (159). Só mexe na marcação que
+ * está sem obra: a que já tem obra continua como está.
+ */
+export async function porObraNaComida(
+  pessoaIds: string[],
+  data: string,
+  onde: OndeComeu
+): Promise<Simples> {
+  if (!DATA.test(data)) return { error: "Dia inválido." };
+  if (!onde?.obra_id) return { error: "Escolha a obra em que eles trabalharam." };
+  const ids = [...new Set(pessoaIds.filter(Boolean))];
+  if (ids.length === 0) return { ok: true };
+  const supabase = createClient();
+  const user = await usuario(supabase);
+  if (!user) return { error: "Não autenticado" };
+
+  const { error } = await supabase
+    .from("alimentacao_refeicoes")
+    .update({ obra_id: onde.obra_id, sector_id: onde.sector_id || null })
+    .eq("data", data)
+    .in("pessoa_id", ids)
+    .is("obra_id", null);
+  if (error) return { error: erroDaMarcacao(error) };
+
+  revalidarTudo();
+  return { ok: true };
+}
+
+/**
  * Fim do expediente: a diária azul que veio da alimentação vira dia todo
  * (verde) ou meia diária (amarelo, valendo metade). Quem faz a conta é o
  * banco (157), com o valor que foi congelado no dia.
