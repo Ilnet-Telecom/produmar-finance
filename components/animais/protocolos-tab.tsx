@@ -105,6 +105,18 @@ function addDays(dateISO: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/** Quantos dias separam duas datas (sem sinal). */
+function diasEntre(a: string, b: string): number {
+  const ms = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.abs(Math.round((ms(a) - ms(b)) / 86_400_000));
+}
+
+/** Aplicado até tantos dias do dia escolhido já aparece verde no quadro. */
+const JANELA_APLICADO_DIAS = 10;
+
 /** Os dias do protocolo, em ordem, com os itens de cada um. */
 function etapasDe(itens: { dia: number }[]): number[] {
   return Array.from(new Set(itens.map((i) => i.dia))).sort((a, b) => a - b);
@@ -773,24 +785,40 @@ function ProgramarDialog({
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((i) => ({ item: i, med: medById.get(i.medicamento_id) }));
 
-  /** Quem já tomou a primeira etapa deste protocolo neste dia: animal → programação. */
-  const aplicados = useMemo(() => {
-    const m = new Map<string, string>();
+  /**
+   * Quem já tomou a primeira etapa deste protocolo: animal → programação e o
+   * dia em que tomou. O curral nem sempre acaba num dia só — o que foi
+   * aplicado até 10 dias antes ou depois do dia escolhido já conta como
+   * aplicado (pedido do dono, 09/12/2026). Se tomou mais de uma vez, vale a
+   * aplicação mais perto do dia escolhido.
+   */
+  const aplicadosEm = useMemo(() => {
+    const m = new Map<string, { apId: string; dia: string }>();
     if (!protocolo) return m;
+    const pega = (animalId: string, apId: string, dia: string) => {
+      const atual = m.get(animalId);
+      if (!atual || diasEntre(dia, inicio) < diasEntre(atual.dia, inicio))
+        m.set(animalId, { apId, dia });
+    };
     for (const ap of aplicacoes) {
-      if (ap.protocolo_id !== protocolo.id || ap.start_date !== inicio) continue;
+      if (ap.protocolo_id !== protocolo.id) continue;
+      if (diasEntre(ap.start_date, inicio) > JANELA_APLICADO_DIAS) continue;
       const primeiro = Math.min(...(ap.itens ?? []).map((i) => i.dia));
       for (const f of etapasFeitas) {
         if (f.protocolo_aplicacao_id === ap.id && f.protocolo_dia === primeiro)
-          m.set(f.animal_id, ap.id);
+          pega(f.animal_id, ap.id, ap.start_date);
       }
     }
     locais.forEach((apId, k) => {
       const [p, d, a] = k.split("|");
-      if (p === protocolo.id && d === inicio) m.set(a, apId);
+      if (p === protocolo.id && diasEntre(d, inicio) <= JANELA_APLICADO_DIAS) pega(a, apId, d);
     });
     return m;
   }, [protocolo, inicio, aplicacoes, etapasFeitas, locais]);
+  const aplicados = useMemo(
+    () => new Map(Array.from(aplicadosEm, ([a, v]) => [a, v.apId])),
+    [aplicadosEm]
+  );
 
   const animal = animalId ? doTipo.find((a) => a.id === animalId) ?? null : null;
   const pesoBase = Number(animal?.weight ?? 0) || 0;
@@ -951,6 +979,7 @@ function ProgramarDialog({
 
   const umPorUm = modo === "um";
   const jaAplicadoNele = animal ? aplicados.get(animal.id) ?? null : null;
+  const diaAplicadoNele = animal ? aplicadosEm.get(animal.id)?.dia ?? null : null;
   const qtdAplicados = doTipo.filter((a) => aplicados.has(a.id)).length;
 
   return (
@@ -1040,7 +1069,9 @@ function ProgramarDialog({
                 <div className="space-y-2">
                   <p className="text-sm text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/40 dark:text-emerald-400">
                     <Check className="w-4 h-4 inline -mt-0.5 mr-1" />
-                    Esse animal já tomou o protocolo neste dia.
+                    {diaAplicadoNele && diaAplicadoNele !== inicio
+                      ? `Esse animal já tomou o protocolo em ${formatDate(diaAplicadoNele)}.`
+                      : "Esse animal já tomou o protocolo neste dia."}
                   </p>
                   <button
                     type="button"
@@ -1328,6 +1359,7 @@ function ProgramarDialog({
                       <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 max-h-[55vh] overflow-y-auto p-0.5">
                         {visiveis.map((a) => {
                           const feito = umPorUm && aplicados.has(a.id);
+                          const feitoEm = feito ? aplicadosEm.get(a.id)?.dia : undefined;
                           const on = !umPorUm && marcados.has(a.id);
                           return (
                             <button
@@ -1363,7 +1395,9 @@ function ProgramarDialog({
                                 )}
                               >
                                 {feito
-                                  ? "aplicado"
+                                  ? feitoEm && feitoEm !== inicio
+                                    ? formatDate(feitoEm).slice(0, 5)
+                                    : "aplicado"
                                   : Number(a.weight) > 0
                                     ? formatWeight(Number(a.weight))
                                     : "sem peso"}
