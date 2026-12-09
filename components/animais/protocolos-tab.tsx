@@ -142,6 +142,8 @@ export function ProtocolosTab({
   const [modelo, setModelo] = useState<AnimalProtocolo | null>(null);
   const [programarOpen, setProgramarOpen] = useState(false);
   const [programarPreset, setProgramarPreset] = useState<string | null>(null);
+  /** O dia da aplicação — escolhido aqui na lista, junto com o protocolo. */
+  const [diaAplicacao, setDiaAplicacao] = useState(localDateISO());
   const [etapa, setEtapa] = useState<{ aplicacaoId: string; dia: number } | null>(null);
   const [relatorioOpen, setRelatorioOpen] = useState(false);
 
@@ -346,6 +348,20 @@ export function ProtocolosTab({
           <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             Protocolos
           </h2>
+          {/* O dia fica aqui, junto da escolha do protocolo: tocou na seringa,
+              a janela já abre só com os animais (pedido do dono, 09/12/2026). */}
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+            <Label htmlFor="dia_aplicacao" className="flex-shrink-0 text-sm">
+              Dia da aplicação
+            </Label>
+            <Input
+              id="dia_aplicacao"
+              type="date"
+              value={diaAplicacao}
+              onChange={(e) => setDiaAplicacao(e.target.value || localDateISO())}
+              className="h-10 flex-1 min-w-0"
+            />
+          </div>
           {protocolos.map((p) => (
             <div
               key={p.id}
@@ -438,6 +454,7 @@ export function ProtocolosTab({
         open={programarOpen}
         onClose={() => setProgramarOpen(false)}
         presetProtocoloId={programarPreset}
+        dataInicial={diaAplicacao}
         protocolos={protocolos}
         protocoloItens={protocoloItens}
         medicamentos={medicamentos}
@@ -609,6 +626,7 @@ function ProgramarDialog({
   open,
   onClose,
   presetProtocoloId,
+  dataInicial,
   protocolos,
   protocoloItens,
   medicamentos,
@@ -620,6 +638,8 @@ function ProgramarDialog({
   open: boolean;
   onClose: () => void;
   presetProtocoloId: string | null;
+  /** O dia escolhido na lista de protocolos. */
+  dataInicial?: string;
   protocolos: AnimalProtocolo[];
   protocoloItens: AnimalProtocoloItem[];
   medicamentos: AnimalMedicamento[];
@@ -656,7 +676,7 @@ function ProgramarDialog({
     if (!open) return;
     setModo("um");
     setProtocoloId(presetProtocoloId ?? (protocolos.length === 1 ? protocolos[0].id : ""));
-    setInicio(localDateISO());
+    setInicio(dataInicial || localDateISO());
     setCat("todos");
     setBreedId("");
     setBusca("");
@@ -1104,6 +1124,10 @@ function ProgramarDialog({
                 ))}
               </div>
 
+              {/* Veio da seringa de um protocolo da lista: ele já foi escolhido
+                  lá, com o dia — não se pergunta de novo. A escolha aqui fica
+                  só para o botão "Aplicar" de cima, que abre sem protocolo. */}
+              {!presetProtocoloId && (
               <div className="space-y-1.5">
                 <Label>Protocolo</Label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1127,9 +1151,35 @@ function ProgramarDialog({
                   ))}
                 </div>
               </div>
+              )}
 
               {protocolo && (
                 <>
+                  {presetProtocoloId ? (
+                    // protocolo e dia já escolhidos na lista: só o resumo
+                    <div className="rounded-xl border border-produmar-200 bg-produmar-50/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        {protocolo.name}{" "}
+                        <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                          · {SPECIES_META[protocolo.species].label} ·{" "}
+                          {umPorUm ? "aplicação em" : "começa em"} {formatDate(inicio)}
+                        </span>
+                      </p>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                        {dias.slice(1).map((dia) => (
+                          <p key={dia}>
+                            <span className="font-semibold text-produmar-700 dark:text-produmar-300">
+                              {diaLabel(dia)} · {formatDate(addDays(inicio, dia))}:
+                            </span>{" "}
+                            {itens
+                              .filter((i) => i.dia === dia)
+                              .map((i) => medById.get(i.medicamento_id)?.name ?? "?")
+                              .join(", ")}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
                   <div className="space-y-1.5">
                     <Label htmlFor="prog_inicio">{umPorUm ? "Dia da aplicação" : "Começa em"}</Label>
                     <Input
@@ -1156,6 +1206,7 @@ function ProgramarDialog({
                       ))}
                     </div>
                   </div>
+                  )}
 
                   {umPorUm && ultimo && (
                     <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/40 dark:text-emerald-400">
@@ -1175,14 +1226,17 @@ function ProgramarDialog({
                   )}
 
                   <div className="space-y-1.5">
+                    {/* "Toque no nº do animal (3 de 130)" saiu (pedido do dono,
+                        09/12/2026): quem já tomou fica verde na grade. No grupo
+                        fica a contagem dos marcados, com Marcar e Limpar. */}
+                    {!umPorUm && (
                     <div className="flex items-center justify-between">
                       <Label>
-                        {umPorUm ? "Toque no nº do animal" : "Animais"}{" "}
+                        Animais{" "}
                         <span className="text-produmar-600 dark:text-produmar-400">
-                          ({umPorUm ? qtdAplicados : marcados.size} de {doTipo.length})
+                          ({marcados.size} de {doTipo.length})
                         </span>
                       </Label>
-                      {!umPorUm && (
                         <div className="flex gap-3 text-[11px] font-medium">
                           <button
                             type="button"
@@ -1205,8 +1259,8 @@ function ProgramarDialog({
                             Limpar
                           </button>
                         </div>
-                      )}
                     </div>
+                    )}
 
                     {/* O nº em cima, na largura toda e grande: antes dividia a
                         linha com a raça e no iPhone mal cabia "Nº do anim".
