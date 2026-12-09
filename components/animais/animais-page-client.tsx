@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
-  ArrowUpDown,
   Baby,
   Beef,
   ChevronRight,
@@ -79,7 +78,6 @@ import {
   SPECIES_META,
   SPECIES_OPTIONS,
   categoryLabel,
-  categoryPlural,
   doseLabel,
   formatGain,
   formatMl,
@@ -103,7 +101,6 @@ import type {
   ProtocoloPendencia,
   ProtocoloNascimentoItem,
   AnimalBreed,
-  AnimalCategory,
   AnimalDespesa,
   AnimalFinanceiroLinha,
   AnimalGrupo,
@@ -249,7 +246,6 @@ type Tab =
   | "relatorio";
 /** O que o Vaqueiro nível 01 não vê (migration 146): dinheiro e peixe/ave. */
 const ABAS_FORA_DO_VAQUEIRO_N1: Tab[] = ["saidas", "tanques", "financeiro"];
-type CategoryFilter = "todos" | AnimalCategory;
 /** Filtro pelo tipo do animal — só aparece quando o rebanho tem mais de um. */
 type SpeciesFilter = "todos" | AnimalSpecies;
 
@@ -268,17 +264,8 @@ interface VaccinePlanGroup {
   rows: VaccinePlanRowData[];
 }
 
-/** Ordem da planilha. */
-type SortKey = "tag" | "recente" | "alterado";
-
 /** Como o rebanho aparece na tela. */
 type View = "numeros" | "planilha";
-
-const SORTS: { value: SortKey; label: string }[] = [
-  { value: "tag", label: "Nº do animal" },
-  { value: "recente", label: "Cadastrados por último" },
-  { value: "alterado", label: "Mexidos por último" },
-];
 
 export function AnimaisPageClient({
   animals: allAnimals,
@@ -374,9 +361,7 @@ export function AnimaisPageClient({
   }, [soBovinos, soPO]);
   /** Atalho para os botões que escolhem um tipo inteiro. */
   const setSpecies = (sp: SpeciesFilter) => escolher({ species: sp, breedId: null });
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("todos");
   const [onlyPending, setOnlyPending] = useState(false);
-  const [sort, setSort] = useState<SortKey>("tag");
   /**
    * A tela abre no quadro de NÚMEROS — só o nº de cada animal, separado por
    * criação. A planilha larga (raça, peso, pariu, uma coluna por vacina) fica
@@ -753,21 +738,6 @@ export function AnimaisPageClient({
       .filter((g) => g.rows.length > 0);
   }, [vaccines, speciesAnimals, species, speciesPresent, lastByKey]);
 
-  /**
-   * De quem são os nomes das categorias. Com um tipo escolhido (ou um rebanho
-   * de um tipo só) usa os dele — "Vacas", "Éguas". Misturado sem escolha, o
-   * nome genérico: "Fêmeas", "Machos", "Filhotes".
-   */
-  const labelSpecies: AnimalSpecies | null =
-    species !== "todos" ? species : speciesPresent.length === 1 ? speciesPresent[0] : null;
-
-  // ── Contagens ───────────────────────────────────────────────────────────────
-  const countBy = useMemo(() => {
-    const c: Record<AnimalCategory, number> = { boi: 0, vaca: 0, bezerro: 0 };
-    for (const a of speciesAnimals) c[a.category]++;
-    return c;
-  }, [speciesAnimals]);
-
   /** Pendente é o que FOI MARCADO — o sistema não decide isso sozinho. */
   const pendingCount = pendingAnimalIds.size;
   /** Sem nada marcado o botão do filtro some — o filtro some junto, senão
@@ -775,34 +745,18 @@ export function AnimaisPageClient({
   const filterPending = onlyPending && pendingCount > 0;
 
   // ── Filtro e ordem do rebanho ───────────────────────────────────────────────
+  // A faixa Total/Fêmeas/Machos/Filhotes, a busca e a ordem saíram da tela
+  // (pedido do dono, 09/12/2026): o quadro mostra o rebanho inteiro da
+  // escolha, sempre pelo número. Só o "Só pendentes" ainda filtra.
   const filtered = useMemo(() => {
-    const q = search.trim().toUpperCase();
-    const list = speciesAnimals.filter((a) => {
-      if (categoryFilter !== "todos" && a.category !== categoryFilter) return false;
-      if (filterPending && !pendingAnimalIds.has(a.id)) return false;
-      if (!q) return true;
-      return (
-        a.tag.includes(q) ||
-        // o PO que virou código de compra ainda é achado pelo número antigo
-        (a.tag_antigo ?? "").toUpperCase().includes(q) ||
-        (a.breed_name ?? "").toUpperCase().includes(q) ||
-        // procurar por "equino" ou por "égua" também acha
-        SPECIES_META[speciesOf(a.species)].plural.toUpperCase().includes(q) ||
-        categoryLabel(a.category, a.sex, a.species).toUpperCase().includes(q)
-      );
-    });
-
+    const list = filterPending
+      ? speciesAnimals.filter((a) => pendingAnimalIds.has(a.id))
+      : speciesAnimals;
     // nº do animal é texto ("003", "1046") — compara numérico quando dá
-    const byTag = (a: AnimalWithInfo, b: AnimalWithInfo) =>
-      a.tag.localeCompare(b.tag, "pt-BR", { numeric: true, sensitivity: "base" });
-    const desc = (x: string, y: string) => (x < y ? 1 : x > y ? -1 : 0);
-
-    return [...list].sort((a, b) => {
-      if (sort === "recente") return desc(a.created_at, b.created_at) || byTag(a, b);
-      if (sort === "alterado") return desc(a.updated_at, b.updated_at) || byTag(a, b);
-      return byTag(a, b);
-    });
-  }, [speciesAnimals, search, categoryFilter, filterPending, pendingAnimalIds, sort]);
+    return [...list].sort((a, b) =>
+      a.tag.localeCompare(b.tag, "pt-BR", { numeric: true, sensitivity: "base" })
+    );
+  }, [speciesAnimals, filterPending, pendingAnimalIds]);
 
   /** O recado de lista vazia — o mesmo no quadro de números e na planilha. */
   const emptyMessage =
@@ -923,11 +877,10 @@ export function AnimaisPageClient({
     const params = new URLSearchParams();
     if (species !== "todos") params.set("tipo", species);
     if (breedId) params.set("raca", breedId);
-    if (categoryFilter !== "todos") params.set("categoria", categoryFilter);
     if (onlyPending) params.set("pendentes", "1");
     const qs = params.toString();
     return `/imprimir/animais${qs ? `?${qs}` : ""}`;
-  }, [species, breedId, categoryFilter, onlyPending]);
+  }, [species, breedId, onlyPending]);
 
   // ── Ações auxiliares ────────────────────────────────────────────────────────
   function openNewAnimal() {
@@ -1135,17 +1088,6 @@ export function AnimaisPageClient({
   // Vaqueiro nível 01 (146): Saídas e Ficha são dinheiro; Tanques é peixe e ave
   const abas = soBovinos ? tabs.filter((t) => !ABAS_FORA_DO_VAQUEIRO_N1.includes(t.value)) : tabs;
 
-  const categoryFilters: { value: CategoryFilter; label: string; count: number }[] = [
-    { value: "todos", label: "Total", count: speciesAnimals.length },
-    { value: "vaca", label: categoryPlural("vaca", labelSpecies), count: countBy.vaca },
-    { value: "boi", label: categoryPlural("boi", labelSpecies), count: countBy.boi },
-    {
-      value: "bezerro",
-      label: categoryPlural("bezerro", labelSpecies),
-      count: countBy.bezerro,
-    },
-  ];
-
   /**
    * Peixe e ave se controlam por TANQUE, não bicho a bicho: não há brinco para
    * numerar, não há macho e fêmea, não há bezerro. Com o tipo desses escolhido,
@@ -1339,130 +1281,28 @@ export function AnimaisPageClient({
             onAbrir={(id) => setDetailAnimalId(id)}
           />
 
-          {/* ── Painel do rebanho ─────────────────────────────────────────
-              Tipo, contagem, busca, ordem e impressão numa caixa só. Antes
-              eram quatro blocos soltos, cada um com a sua fileira de números
-              — a tela ficava poluída e nada mandava em nada. A ordem agora é
-              a da cabeça de quem olha: em cima o TIPO (qual rebanho eu quero
-              ver), no meio a CONTAGEM desse rebanho — que já é o filtro por
-              categoria — e embaixo o que se faz com a lista. */}
-          <div
-            className={cn(
-              "rounded-2xl border border-slate-200 bg-white overflow-hidden dark:border-slate-700 dark:bg-slate-900",
-              // peixe e ave não têm contagem nem busca: a caixa nem aparece
-              porLote && "hidden"
-            )}
-          >
-            {/* O tipo e a raça saíram daqui: agora se escolhe no menu "Tipo
-                e raça" (fixo à esquerda no computador, gaveta no celular). */}
-
-            {/* Contagem por categoria, busca por número, ordem e guia impressa:
-                tudo isso pressupõe bicho cadastrado um a um. No tanque não há
-                nada disso para contar nem para procurar. */}
-            {!porLote && (
-              <>
-            {/* Contagem do rebanho — e o filtro por categoria no mesmo toque.
-                Uma faixa dividida em quatro, não quatro caixas soltas. */}
-            <div className="grid grid-cols-4 divide-x divide-slate-100 border-b border-slate-100 dark:divide-slate-800 dark:border-slate-800">
-              {categoryFilters.map((f) => {
-                const active = categoryFilter === f.value;
-                return (
-                  <button
-                    key={f.value}
-                    onClick={() => setCategoryFilter(f.value)}
-                    className={cn(
-                      "relative flex flex-col items-center justify-center gap-1 py-3 transition-colors",
-                      active ? "bg-produmar-50 dark:bg-produmar-950/40" : ""
-                    )}
-                  >
-                    {/* a barrinha em cima diz qual está valendo, sem mais bordas */}
-                    <span
-                      className={cn(
-                        "absolute inset-x-0 top-0 h-[3px]",
-                        active ? "bg-produmar-500 dark:bg-produmar-400" : "bg-transparent"
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "text-lg sm:text-xl font-bold leading-none tabular-nums",
-                        active
-                          ? "text-produmar-700 dark:text-produmar-300"
-                          : "text-slate-800 dark:text-slate-100"
-                      )}
-                    >
-                      {f.count}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-[11px] font-medium leading-none tracking-wide",
-                        active
-                          ? "text-produmar-600 dark:text-produmar-400"
-                          : "text-slate-400 dark:text-slate-500"
-                      )}
-                    >
-                      {f.label}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* A faixa Total/Fêmeas/Machos/Filhotes, a busca e a ordem saíram
+              daqui (pedido do dono, 09/12/2026): o quadro de números abaixo já
+              mostra o rebanho todo. Fica só o "Só pendentes", e só quando há
+              pendência marcada na mão (peixe e ave não têm). */}
+          {!porLote && pendingCount > 0 && (
+            <div className="flex">
+              <button
+                type="button"
+                onClick={() => setOnlyPending((v) => !v)}
+                className={cn(
+                  "w-full sm:w-auto flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border text-xs font-semibold transition-colors active:scale-[0.97]",
+                  onlyPending
+                    ? "bg-red-50 border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-400"
+                    : "bg-white border-slate-200 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-400"
+                )}
+              >
+                <AlertTriangle className="w-4 h-4" />
+                Só pendentes
+                <span className="opacity-70 tabular-nums">{pendingCount}</span>
+              </button>
             </div>
-
-            {/* Busca, ordem e a guia impressa — uma linha só no desktop; no
-                celular a busca fica em cima e o resto embaixo dela. */}
-            <div className="flex flex-wrap items-center gap-2 p-2">
-              <div className="w-full sm:w-auto sm:flex-1">
-                <SearchField
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Buscar pelo número, raça ou tipo..."
-                  className="rounded-xl border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60"
-                />
-              </div>
-
-              {/* Os botões Números / Planilha saíram (pedido do dono, 01/12/2026):
-                  o quadro de números já é a tela. */}
-
-              {/* Ordem da lista: por número (a de sempre) ou pelo que mexeu por último */}
-              <div className="relative flex-1 sm:flex-none">
-                <ArrowUpDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                <select
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value as SortKey)}
-                  aria-label="Ordem da lista"
-                  className="w-full h-11 pl-9 pr-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-produmar-400"
-                >
-                  {SORTS.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Imprimir, Peso pela foto e Código de compra foram para o
-                  menu lateral, em "Ferramentas" */}
-
-              {/* Só aparece quando existe pendência marcada na mão */}
-              {pendingCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyPending((v) => !v)}
-                  className={cn(
-                    "w-full sm:w-auto flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border text-xs font-semibold transition-colors active:scale-[0.97]",
-                    onlyPending
-                      ? "bg-red-50 border-red-300 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-400"
-                      : "bg-white border-slate-200 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-400"
-                  )}
-                >
-                  <AlertTriangle className="w-4 h-4" />
-                  Só pendentes
-                  <span className="opacity-70 tabular-nums">{pendingCount}</span>
-                </button>
-              )}
-            </div>
-              </>
-            )}
-          </div>
+          )}
 
           {/* Peixe e ave: o "rebanho" é o tanque com a quantidade dentro.
               Tocando num tanque abre a entrada, a saída, a despesa e a venda
