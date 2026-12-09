@@ -652,6 +652,8 @@ function ProgramarDialog({
   const [error, setError] = useState<string | null>(null);
   const [modo, setModo] = useState<"um" | "grupo">("um");
   const [protocoloId, setProtocoloId] = useState("");
+  /** Protocolo e dia já escolhidos: a janela mostra os animais. */
+  const [escolhido, setEscolhido] = useState(false);
   const [inicio, setInicio] = useState(localDateISO());
   const [cat, setCat] = useState<CatFiltro>("todos");
   const [breedId, setBreedId] = useState("");
@@ -676,6 +678,8 @@ function ProgramarDialog({
     if (!open) return;
     setModo("um");
     setProtocoloId(presetProtocoloId ?? (protocolos.length === 1 ? protocolos[0].id : ""));
+    // pela seringa da lista o protocolo já vem escolhido: abre nos animais
+    setEscolhido(!!presetProtocoloId);
     setInicio(dataInicial || localDateISO());
     setCat("todos");
     setBreedId("");
@@ -1124,40 +1128,60 @@ function ProgramarDialog({
                 ))}
               </div>
 
-              {/* Veio da seringa de um protocolo da lista: ele já foi escolhido
-                  lá, com o dia — não se pergunta de novo. A escolha aqui fica
-                  só para o botão "Aplicar" de cima, que abre sem protocolo. */}
-              {!presetProtocoloId && (
-              <div className="space-y-1.5">
-                <Label>Protocolo</Label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {protocolos.map((p) => (
-                    <Chip
-                      key={p.id}
-                      active={p.id === protocoloId}
-                      onClick={() => {
-                        setProtocoloId(p.id);
-                        setMarcados(new Set());
-                        setBreedId("");
+              {/* Duas telas (pedido do dono, 09/12/2026): primeiro o DIA e o
+                  PROTOCOLO — tocou no protocolo, passa para os animais e a
+                  escolha não aparece de novo. Pela seringa da lista o
+                  protocolo e o dia já vêm escolhidos e a janela abre direto
+                  nos animais. "Trocar" volta para a escolha. */}
+              {!escolhido ? (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="prog_inicio">{umPorUm ? "Dia da aplicação" : "Começa em"}</Label>
+                    <Input
+                      id="prog_inicio"
+                      type="date"
+                      value={inicio}
+                      onChange={(e) => {
+                        setInicio(e.target.value || localDateISO());
                         setUltimo(null);
                       }}
-                      className="text-left leading-tight"
-                    >
-                      {p.name}
-                      <span className="block text-[10px] opacity-70">
-                        {SPECIES_META[p.species].label}
-                      </span>
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-              )}
+                      className="h-11 sm:h-10"
+                    />
+                  </div>
 
-              {protocolo && (
+                  <div className="space-y-1.5">
+                    <Label>Protocolo</Label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {protocolos.map((p) => (
+                        <Chip
+                          key={p.id}
+                          active={p.id === protocoloId}
+                          onClick={() => {
+                            if (p.id !== protocoloId) {
+                              setMarcados(new Set());
+                              setBreedId("");
+                              setUltimo(null);
+                            }
+                            setProtocoloId(p.id);
+                            setEscolhido(true);
+                            setBusca("");
+                          }}
+                          className="text-left leading-tight"
+                        >
+                          {p.name}
+                          <span className="block text-[10px] opacity-70">
+                            {SPECIES_META[p.species].label}
+                          </span>
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : protocolo ? (
                 <>
-                  {presetProtocoloId ? (
-                    // protocolo e dia já escolhidos na lista: só o resumo
-                    <div className="rounded-xl border border-produmar-200 bg-produmar-50/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                  {/* protocolo e dia já escolhidos: só o resumo */}
+                  <div className="flex items-start gap-2 rounded-xl border border-produmar-200 bg-produmar-50/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                    <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                         {protocolo.name}{" "}
                         <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
@@ -1179,34 +1203,14 @@ function ProgramarDialog({
                         ))}
                       </div>
                     </div>
-                  ) : (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="prog_inicio">{umPorUm ? "Dia da aplicação" : "Começa em"}</Label>
-                    <Input
-                      id="prog_inicio"
-                      type="date"
-                      value={inicio}
-                      onChange={(e) => {
-                        setInicio(e.target.value);
-                        setUltimo(null);
-                      }}
-                      className="h-11 sm:h-10"
-                    />
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                      {dias.map((dia) => (
-                        <p key={dia}>
-                          <span className="font-semibold text-produmar-700 dark:text-produmar-300">
-                            {diaLabel(dia)} · {inicio ? formatDate(addDays(inicio, dia)) : "—"}:
-                          </span>{" "}
-                          {itens
-                            .filter((i) => i.dia === dia)
-                            .map((i) => medById.get(i.medicamento_id)?.name ?? "?")
-                            .join(", ")}
-                        </p>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEscolhido(false)}
+                      className="flex-shrink-0 text-[12px] font-semibold text-produmar-600 underline dark:text-produmar-400"
+                    >
+                      Trocar
+                    </button>
                   </div>
-                  )}
 
                   {umPorUm && ultimo && (
                     <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/40 dark:text-emerald-400">
@@ -1391,7 +1395,7 @@ function ProgramarDialog({
                     )}
                   </div>
                 </>
-              )}
+              ) : null}
             </>
           )}
 
