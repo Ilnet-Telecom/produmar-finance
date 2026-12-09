@@ -746,7 +746,17 @@ function ProgramarDialog({
     );
   }, [visiveis, busca]);
 
-  const racas = breeds.filter((b) => b.species === species);
+  /**
+   * O tipo de bicho dos filtros da primeira tela (categoria e raça), que vêm
+   * antes de tocar no protocolo: o do protocolo escolhido ou, se todos os
+   * protocolos são do mesmo tipo (hoje só bovino), esse.
+   */
+  const especieFiltro =
+    species ??
+    (protocolos.length > 0 && protocolos.every((p) => p.species === protocolos[0].species)
+      ? protocolos[0].species
+      : null);
+  const racas = especieFiltro ? breeds.filter((b) => b.species === especieFiltro) : [];
 
   const itens = protocolo ? protocoloItens.filter((i) => i.protocolo_id === protocolo.id) : [];
   const medById = new Map(medicamentos.map((m) => [m.id, m]));
@@ -947,7 +957,19 @@ function ProgramarDialog({
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="dark:text-slate-100">
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            {/* Na tela dos números, a seta volta para a escolha (dia,
+                animais e protocolo) — ali é que se troca. */}
+            {escolhido && !(umPorUm && (animal || semNum)) && (
+              <button
+                type="button"
+                onClick={() => setEscolhido(false)}
+                aria-label="Voltar para a escolha do protocolo"
+                className="-ml-1 p-1 rounded-md text-produmar-600 hover:bg-produmar-50 dark:text-produmar-400 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
             {umPorUm ? "Aplicar protocolo" : "Programar protocolo"}
           </DialogTitle>
         </DialogHeader>
@@ -1102,39 +1124,41 @@ function ProgramarDialog({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-                {(
-                  [
-                    ["um", "Aplicar um por um"],
-                    ["grupo", "Programar grupo"],
-                  ] as const
-                ).map(([v, l]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => {
-                      setModo(v);
-                      setError(null);
-                    }}
-                    className={cn(
-                      "min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors",
-                      modo === v
-                        ? "bg-white text-produmar-700 shadow-sm dark:bg-slate-900 dark:text-produmar-300"
-                        : "text-slate-500"
-                    )}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-
-              {/* Duas telas (pedido do dono, 09/12/2026): primeiro o DIA e o
-                  PROTOCOLO — tocou no protocolo, passa para os animais e a
-                  escolha não aparece de novo. Pela seringa da lista o
-                  protocolo e o dia já vêm escolhidos e a janela abre direto
-                  nos animais. "Trocar" volta para a escolha. */}
+              {/* Duas telas (pedido do dono, 09/12/2026). Na PRIMEIRA fica tudo
+                  o que se escolhe uma vez: um por um ou grupo, o dia, quais
+                  animais (categoria e raça) e o protocolo — tocou no
+                  protocolo, passa para a segunda. A SEGUNDA é só a busca e o
+                  quadro de números, para correr o dedo pelos números. Pela
+                  seringa da lista a janela já abre na segunda; a seta do
+                  título volta para a primeira. */}
               {!escolhido ? (
                 <>
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                    {(
+                      [
+                        ["um", "Aplicar um por um"],
+                        ["grupo", "Programar grupo"],
+                      ] as const
+                    ).map(([v, l]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => {
+                          setModo(v);
+                          setError(null);
+                        }}
+                        className={cn(
+                          "min-h-[40px] rounded-lg text-[13px] font-semibold transition-colors",
+                          modo === v
+                            ? "bg-white text-produmar-700 shadow-sm dark:bg-slate-900 dark:text-produmar-300"
+                            : "text-slate-500"
+                        )}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label htmlFor="prog_inicio">{umPorUm ? "Dia da aplicação" : "Começa em"}</Label>
                     <Input
@@ -1150,6 +1174,32 @@ function ProgramarDialog({
                   </div>
 
                   <div className="space-y-1.5">
+                    <Label>Quais animais</Label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(["todos", "vaca", "boi", "bezerro"] as CatFiltro[]).map((c) => (
+                        <Chip key={c} active={cat === c} onClick={() => setCat(c)} className="px-1 text-[11px]">
+                          {c === "todos" ? "Todos" : categoryPlural(c, especieFiltro)}
+                        </Chip>
+                      ))}
+                    </div>
+                    {racas.length > 0 && (
+                      <select
+                        value={breedId}
+                        onChange={(e) => setBreedId(e.target.value)}
+                        aria-label="Raça"
+                        className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm uppercase dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="">Todas as raças</option>
+                        {racas.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
                     <Label>Protocolo</Label>
                     <div className="grid grid-cols-2 gap-1.5">
                       {protocolos.map((p) => (
@@ -1159,9 +1209,11 @@ function ProgramarDialog({
                           onClick={() => {
                             if (p.id !== protocoloId) {
                               setMarcados(new Set());
-                              setBreedId("");
                               setUltimo(null);
                             }
+                            // a raça escolhida só vale se for do tipo do protocolo
+                            if (breedId && breeds.find((b) => b.id === breedId)?.species !== p.species)
+                              setBreedId("");
                             setProtocoloId(p.id);
                             setEscolhido(true);
                             setBusca("");
@@ -1179,39 +1231,6 @@ function ProgramarDialog({
                 </>
               ) : protocolo ? (
                 <>
-                  {/* protocolo e dia já escolhidos: só o resumo */}
-                  <div className="flex items-start gap-2 rounded-xl border border-produmar-200 bg-produmar-50/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                        {protocolo.name}{" "}
-                        <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                          · {SPECIES_META[protocolo.species].label} ·{" "}
-                          {umPorUm ? "aplicação em" : "começa em"} {formatDate(inicio)}
-                        </span>
-                      </p>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                        {dias.map((dia) => (
-                          <p key={dia}>
-                            <span className="font-semibold text-produmar-700 dark:text-produmar-300">
-                              {diaLabel(dia)} · {formatDate(addDays(inicio, dia))}:
-                            </span>{" "}
-                            {itens
-                              .filter((i) => i.dia === dia)
-                              .map((i) => medById.get(i.medicamento_id)?.name ?? "?")
-                              .join(", ")}
-                          </p>
-                        ))}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setEscolhido(false)}
-                      className="flex-shrink-0 text-[12px] font-semibold text-produmar-600 underline dark:text-produmar-400"
-                    >
-                      Trocar
-                    </button>
-                  </div>
-
                   {umPorUm && ultimo && (
                     <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/40 dark:text-emerald-400">
                       <Check className="w-4 h-4 flex-shrink-0" />
@@ -1230,9 +1249,7 @@ function ProgramarDialog({
                   )}
 
                   <div className="space-y-1.5">
-                    {/* "Toque no nº do animal (3 de 130)" saiu (pedido do dono,
-                        09/12/2026): quem já tomou fica verde na grade. No grupo
-                        fica a contagem dos marcados, com Marcar e Limpar. */}
+                    {/* No grupo fica a contagem dos marcados, com Marcar e Limpar. */}
                     {!umPorUm && (
                     <div className="flex items-center justify-between">
                       <Label>
@@ -1266,9 +1283,8 @@ function ProgramarDialog({
                     </div>
                     )}
 
-                    {/* O nº em cima, na largura toda e grande: antes dividia a
-                        linha com a raça e no iPhone mal cabia "Nº do anim".
-                        Teclado de números — o microfone continua para ditar. */}
+                    {/* Busca rápida: na largura toda e grande, teclado de
+                        números — o microfone continua para ditar. */}
                     <div className="flex gap-1.5">
                       <div className="relative flex-1 min-w-0">
                         <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 z-[1]" />
@@ -1297,39 +1313,6 @@ function ProgramarDialog({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1">
-                      {(["todos", "vaca", "boi", "bezerro"] as CatFiltro[]).map((c) => (
-                        <Chip key={c} active={cat === c} onClick={() => setCat(c)} className="px-1 text-[11px]">
-                          {c === "todos" ? "Todos" : categoryPlural(c, species)}
-                        </Chip>
-                      ))}
-                    </div>
-                    {racas.length > 0 && (
-                      <select
-                        value={breedId}
-                        onChange={(e) => setBreedId(e.target.value)}
-                        aria-label="Raça"
-                        className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm uppercase dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      >
-                        <option value="">Todas as raças</option>
-                        {racas.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {umPorUm && (
-                      <button
-                        type="button"
-                        onClick={abrirSemNumero}
-                        className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-amber-300 text-[13px] font-semibold text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/20"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Animal sem número
-                      </button>
-                    )}
                     {doTipo.length === 0 ? (
                       <p className="text-xs text-slate-400 py-3 text-center">
                         Nenhum {SPECIES_META[protocolo.species].label.toLowerCase()} no rebanho.
@@ -1338,8 +1321,11 @@ function ProgramarDialog({
                       <p className="text-xs text-slate-400 py-3 text-center">
                         Nenhum animal com esse nº.
                       </p>
-                    ) : (
-                      <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 max-h-64 overflow-y-auto p-0.5">
+                    ) : null}
+                    {/* O quadro de números ocupa a janela: é por ele que se
+                        corre o dedo. O "sem número" virou o último botão. */}
+                    {(visiveis.length > 0 || umPorUm) && (
+                      <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 max-h-[55vh] overflow-y-auto p-0.5">
                         {visiveis.map((a) => {
                           const feito = umPorUm && aplicados.has(a.id);
                           const on = !umPorUm && marcados.has(a.id);
@@ -1385,6 +1371,17 @@ function ProgramarDialog({
                             </button>
                           );
                         })}
+                        {umPorUm && (
+                          <button
+                            type="button"
+                            onClick={abrirSemNumero}
+                            aria-label="Animal sem número"
+                            className="min-h-[44px] rounded-lg border border-dashed border-amber-300 text-center leading-tight px-0.5 text-amber-700 active:scale-[0.97] dark:border-amber-800 dark:text-amber-400"
+                          >
+                            <span className="block text-sm font-bold">S/N</span>
+                            <span className="block text-[10px]">sem número</span>
+                          </button>
+                        )}
                       </div>
                     )}
                     {!umPorUm && usaPeso && semPeso > 0 && (
