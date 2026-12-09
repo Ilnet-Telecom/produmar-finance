@@ -1166,7 +1166,7 @@ function ProgramarDialog({
                         </span>
                       </p>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                        {dias.slice(1).map((dia) => (
+                        {dias.map((dia) => (
                           <p key={dia}>
                             <span className="font-semibold text-produmar-700 dark:text-produmar-300">
                               {diaLabel(dia)} · {formatDate(addDays(inicio, dia))}:
