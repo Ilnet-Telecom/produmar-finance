@@ -3182,7 +3182,10 @@ export async function aplicarProtocoloNoAnimal(input: {
   const r = await registrarEtapa(supabase, user.id, {
     aplicacao_id: aplicacaoId,
     dia: primeiroDia,
-    applied_at: addDaysISO(input.start_date, primeiroDia),
+    // a dose (e o peso) ficam no dia em que foram aplicados — nunca somando o
+    // "Dia X" do protocolo: com um protocolo montado em "Dia 8", a aplicação
+    // de 09/12 saía gravada em 17/12 (pedido do dono, 09/12/2026)
+    applied_at: input.start_date,
     animais: [input.animal],
   });
   if ("error" in r) return { error: r.error };

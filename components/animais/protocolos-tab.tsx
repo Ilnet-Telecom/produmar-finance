@@ -1030,7 +1030,7 @@ function ProgramarDialog({
                 <div className="text-right">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{protocolo.name}</p>
                   <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                    {formatDate(addDays(inicio, primeiroDia))}
+                    {formatDate(inicio)}
                   </p>
                 </div>
               </div>
@@ -1503,7 +1503,9 @@ function EtapaDialog({
 
   useEffect(() => {
     if (!open) return;
-    setAplicadoEm(data <= localDateISO() ? localDateISO() : data);
+    // a dose fica no dia em que foi dada: hoje (dá para mudar no campo).
+    // Antes, etapa programada para o futuro já vinha com a data futura.
+    setAplicadoEm(localDateISO());
     setPesos({});
     setBusca("");
     setUltimo(null);
