@@ -15,6 +15,7 @@ import {
   Syringe,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import {
   Dialog,
@@ -589,6 +590,11 @@ function ProgramacaoCard({
 
 type CatFiltro = "todos" | AnimalCategory;
 
+/** "005" e "5" são o mesmo animal na busca: o zero da frente não conta. */
+function semZeroNaFrente(s: string): string {
+  return s.replace(/^0+(?=.)/, "");
+}
+
 /**
  * Duas formas de usar:
  *
@@ -677,15 +683,44 @@ function ProgramarDialog({
     [animals, species]
   );
 
+  /**
+   * Quem aparece embaixo da busca. Digitar "5" acha o 005 (o zero da frente
+   * não conta) e o número exato vem PRIMEIRO, depois os que começam com o
+   * que foi digitado e só então os que têm o número no meio — antes o "1"
+   * misturava 001, 201, 210... na ordem do rebanho e o certo sumia no meio.
+   */
   const visiveis = useMemo(() => {
     const q = busca.trim().toUpperCase();
-    return doTipo.filter(
-      (a) =>
-        (cat === "todos" || a.category === cat) &&
-        (!breedId || a.breed_id === breedId) &&
-        (!q || a.tag.toUpperCase().includes(q))
+    const base = doTipo.filter(
+      (a) => (cat === "todos" || a.category === cat) && (!breedId || a.breed_id === breedId)
     );
+    if (!q) return base;
+    const qz = semZeroNaFrente(q);
+    const nota = (a: AnimalWithInfo) => {
+      const tags = [a.tag, a.tag_antigo ?? ""].filter(Boolean).map((t) => t.toUpperCase());
+      if (tags.some((t) => semZeroNaFrente(t) === qz)) return 0;
+      if (tags.some((t) => semZeroNaFrente(t).startsWith(qz))) return 1;
+      if (tags.some((t) => t.includes(q))) return 2;
+      return 3;
+    };
+    return base
+      .map((a) => ({ a, n: nota(a) }))
+      .filter((x) => x.n < 3)
+      .sort((x, y) => x.n - y.n)
+      .map((x) => x.a);
   }, [doTipo, cat, breedId, busca]);
+
+  /** O animal com o número exato do que foi digitado — vem marcado na lista. */
+  const exato = useMemo(() => {
+    const q = busca.trim().toUpperCase();
+    if (!q) return null;
+    const qz = semZeroNaFrente(q);
+    return (
+      visiveis.find((a) =>
+        [a.tag, a.tag_antigo ?? ""].some((t) => t && semZeroNaFrente(t.toUpperCase()) === qz)
+      ) ?? null
+    );
+  }, [visiveis, busca]);
 
   const racas = breeds.filter((b) => b.species === species);
 
@@ -770,16 +805,19 @@ function ProgramarDialog({
   function buscaEnter(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const q = busca.trim().toUpperCase();
-    const alvo =
-      visiveis.find((a) => a.tag.toUpperCase() === q) ??
-      (visiveis.length === 1 ? visiveis[0] : null);
+    const alvo = exato ?? (visiveis.length === 1 ? visiveis[0] : null);
     if (!alvo) return;
     if (modo === "um") abrirAnimal(alvo.id);
     else {
       alternar(alvo.id);
       setBusca("");
     }
+  }
+
+  /** Limpa o nº e deixa o teclado aberto para o próximo. */
+  function limparBusca() {
+    setBusca("");
+    buscaRef.current?.focus();
   }
 
   function aplicarSemNumero() {
@@ -1170,6 +1208,37 @@ function ProgramarDialog({
                       )}
                     </div>
 
+                    {/* O nº em cima, na largura toda e grande: antes dividia a
+                        linha com a raça e no iPhone mal cabia "Nº do anim".
+                        Teclado de números — o microfone continua para ditar. */}
+                    <div className="flex gap-1.5">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 z-[1]" />
+                        <Input
+                          ref={buscaRef}
+                          value={busca}
+                          onChange={(e) => setBusca(e.target.value)}
+                          onKeyDown={buscaEnter}
+                          placeholder="Digite o nº do animal"
+                          aria-label="Nº do animal"
+                          className="h-12 sm:h-12 pl-10 text-lg sm:text-lg font-bold tabular-nums border-produmar-200 placeholder:font-normal"
+                          inputMode="numeric"
+                          enterKeyHint="go"
+                          autoComplete="off"
+                        />
+                      </div>
+                      {busca && (
+                        <button
+                          type="button"
+                          onClick={limparBusca}
+                          aria-label="Limpar o nº"
+                          className="h-12 w-12 flex-shrink-0 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 active:scale-[0.97] dark:border-slate-700 dark:text-slate-400"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-4 gap-1">
                       {(["todos", "vaca", "boi", "bezerro"] as CatFiltro[]).map((c) => (
                         <Chip key={c} active={cat === c} onClick={() => setCat(c)} className="px-1 text-[11px]">
@@ -1177,36 +1246,21 @@ function ProgramarDialog({
                         </Chip>
                       ))}
                     </div>
-                    <div className="flex gap-1.5">
-                      {racas.length > 0 && (
-                        <select
-                          value={breedId}
-                          onChange={(e) => setBreedId(e.target.value)}
-                          aria-label="Raça"
-                          className="h-10 flex-1 min-w-0 rounded-md border border-slate-200 bg-white px-2 text-sm uppercase dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                        >
-                          <option value="">Todas as raças</option>
-                          {racas.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <div className="relative flex-1">
-                        <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 z-[1]" />
-                        <Input
-                          ref={buscaRef}
-                          value={busca}
-                          onChange={(e) => setBusca(e.target.value)}
-                          onKeyDown={buscaEnter}
-                          placeholder="Nº do animal"
-                          className="h-10 pl-8"
-                          inputMode="search"
-                          enterKeyHint="go"
-                        />
-                      </div>
-                    </div>
+                    {racas.length > 0 && (
+                      <select
+                        value={breedId}
+                        onChange={(e) => setBreedId(e.target.value)}
+                        aria-label="Raça"
+                        className="h-10 w-full rounded-md border border-slate-200 bg-white px-2 text-sm uppercase dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="">Todas as raças</option>
+                        {racas.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
                     {umPorUm && (
                       <button
@@ -1235,9 +1289,18 @@ function ProgramarDialog({
                             <button
                               key={a.id}
                               type="button"
-                              onClick={() => (umPorUm ? abrirAnimal(a.id) : alternar(a.id))}
+                              onClick={() => {
+                                if (umPorUm) abrirAnimal(a.id);
+                                else {
+                                  alternar(a.id);
+                                  // marcou o que procurou: campo limpo para o próximo nº
+                                  if (busca) limparBusca();
+                                }
+                              }}
                               className={cn(
                                 "relative min-h-[44px] rounded-lg border text-center leading-tight px-0.5 transition-colors active:scale-[0.97]",
+                                // o nº exato do que foi digitado vem primeiro e contornado
+                                exato?.id === a.id && "ring-2 ring-produmar-500 ring-offset-1 dark:ring-offset-slate-900",
                                 on
                                   ? "bg-produmar-600 border-produmar-600 text-white"
                                   : feito
