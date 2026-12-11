@@ -96,6 +96,11 @@ interface Props {
   aplicacoes: AnimalProtocoloAplicacao[];
   aplicacaoAnimais: AnimalProtocoloAplicacaoAnimal[];
   etapasFeitas: EtapaFeita[];
+  /**
+   * Abre a ficha do animal por cima do aplicar protocolo — consultar no meio
+   * da aplicação sem perder o protocolo; fechou a ficha, volta onde estava.
+   */
+  onVerFicha?: (animalId: string) => void;
 }
 
 // ── Contas de data ───────────────────────────────────────────────────────────
@@ -144,6 +149,7 @@ export function ProtocolosTab({
   aplicacoes,
   aplicacaoAnimais,
   etapasFeitas,
+  onVerFicha,
 }: Props) {
   const [, startTransition] = useTransition();
   /** Vaqueiro nível 01 (146): aplica os protocolos, não monta nem edita. */
@@ -474,6 +480,7 @@ export function ProtocolosTab({
         breeds={breeds}
         aplicacoes={aplicacoes}
         etapasFeitas={etapasFeitas}
+        onVerFicha={onVerFicha}
       />
       <RelatorioProtocolosDialog
         open={relatorioOpen}
@@ -646,6 +653,7 @@ function ProgramarDialog({
   breeds,
   aplicacoes,
   etapasFeitas,
+  onVerFicha,
 }: {
   open: boolean;
   onClose: () => void;
@@ -659,6 +667,7 @@ function ProgramarDialog({
   breeds: AnimalBreed[];
   aplicacoes: AnimalProtocoloAplicacao[];
   etapasFeitas: EtapaFeita[];
+  onVerFicha?: (animalId: string) => void;
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -1056,11 +1065,25 @@ function ProgramarDialog({
                     {pesoBase > 0 ? ` · ${formatWeight(pesoBase)}` : " · sem peso"}
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{protocolo.name}</p>
-                  <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                    {formatDate(inicio)}
-                  </p>
+                <div className="text-right flex flex-col items-end gap-1.5">
+                  <div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{protocolo.name}</p>
+                    <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+                      {formatDate(inicio)}
+                    </p>
+                  </div>
+                  {/* Consultar a ficha sem sair do protocolo: abre por cima
+                      e, fechou, volta para cá com o peso já digitado. */}
+                  {onVerFicha && (
+                    <button
+                      type="button"
+                      onClick={() => onVerFicha(animal.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-produmar-300 bg-white px-2.5 py-1.5 text-[12px] font-semibold text-produmar-700 hover:bg-produmar-50 dark:border-produmar-800 dark:bg-slate-900 dark:text-produmar-300 dark:hover:bg-slate-800"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Ver ficha
+                    </button>
+                  )}
                 </div>
               </div>
               )}

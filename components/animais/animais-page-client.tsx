@@ -1656,6 +1656,7 @@ export function AnimaisPageClient({
           aplicacoes={aplicacoesNaEscolha}
           aplicacaoAnimais={aplicacaoAnimaisNaEscolha}
           etapasFeitas={etapasFeitas}
+          onVerFicha={(id) => setDetailAnimalId(id)}
         />
       )}
 
