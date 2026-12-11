@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import {
+  ArrowLeft,
   CheckCheck,
   Clock,
   Gauge,
@@ -10,6 +11,7 @@ import {
   Navigation,
   PauseCircle,
   PlayCircle,
+  Tractor,
   Truck,
   User,
 } from "lucide-react";
@@ -38,11 +40,16 @@ import {
 import {
   finalizarMachineServico,
   iniciarMachineServico,
+  iniciarServicoDaFazenda,
   pausarMachineServico,
   retomarMachineServico,
 } from "@/app/(app)/frota/actions";
 import { kindMeta, quantosDe } from "@/components/frota/frota-shared";
-import type { MachineServicoDoOperador, MachineServicoPausa } from "@/lib/types";
+import type {
+  MachineServicoDoOperador,
+  MachineServicoPausa,
+  MaquinaDaFazenda,
+} from "@/lib/types";
 
 /**
  * AS OS DE MÁQUINA NO PAINEL DO OPERADOR.
@@ -1599,5 +1606,249 @@ function FinalizarFrotaOSDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ── SERVIÇO DA FAZENDA ──────────────────────────────────────────────────────
+
+/**
+ * SERVIÇO DA FAZENDA — o serviço que o operador faz sem OS do escritório
+ * (limpar açude, gradear piquete). Três perguntas, uma por tela: a máquina, o
+ * que vai fazer e o horímetro (ou km) de agora. A data é a de hoje. A OS nasce
+ * em andamento, na lista dele, e segue o caminho de sempre até o FINALIZAR. O
+ * escritório confere, corrige e escolhe a obra depois.
+ */
+export function ServicoDaFazenda({ maquinas }: { maquinas: MaquinaDaFazenda[] }) {
+  const [aberto, setAberto] = useState(false);
+  const [passo, setPasso] = useState<0 | 1 | 2>(0);
+  const [maquinaId, setMaquinaId] = useState<string | null>(null);
+  const [oQue, setOQue] = useState("");
+  const [valor, setValor] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  /** A leitura abaixo de onde a máquina parou que ele já conferiu: o 2º toque passa. */
+  const [conferida, setConferida] = useState<number | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const maquina = maquinas.find((m) => m.id === maquinaId) ?? null;
+  const medicao: Medicao = maquina?.tracking_type === "km" ? "km" : "horimetro";
+
+  function abrir() {
+    setPasso(0);
+    // uma máquina só: a primeira pergunta já vem respondida
+    setMaquinaId(maquinas.length === 1 ? maquinas[0].id : null);
+    if (maquinas.length === 1) setPasso(1);
+    setOQue("");
+    setValor("");
+    setErro(null);
+    setAviso(null);
+    setConferida(null);
+    setAberto(true);
+  }
+
+  function escolher(id: string) {
+    setMaquinaId(id);
+    setValor("");
+    setAviso(null);
+    setConferida(null);
+    setErro(null);
+    setPasso(1);
+  }
+
+  function seguirDoQue() {
+    if (!oQue.trim()) return setErro("Diga o que vai ser feito");
+    setErro(null);
+    setPasso(2);
+  }
+
+  function comecar() {
+    if (!maquina) return setPasso(0);
+    const n = lerLeitura(valor);
+    if (n === null)
+      return setErro(
+        medicao === "horimetro"
+          ? "Anote o horímetro que a máquina está marcando agora"
+          : "Anote o KM que está no painel"
+      );
+    // O horímetro só anda para frente: abaixo de onde ela parou é quase
+    // sempre número trocado. Avisa, e o segundo toque confirma.
+    if (maquina.ultima !== null && n < maquina.ultima && conferida !== n) {
+      setErro(null);
+      setConferida(n);
+      setAviso(
+        `A ${maquina.name} já marcou ${mostrarLeitura(maquina.ultima, medicao)} em outra OS. Confira no painel da máquina. Se ${mostrarLeitura(n, medicao)} está certo, toque em COMEÇAR de novo.`
+      );
+      return;
+    }
+    setErro(null);
+    setAviso(null);
+    startTransition(async () => {
+      const falha = actionError(
+        await iniciarServicoDaFazenda({
+          machineId: maquina.id,
+          descricao: oQue,
+          leitura: n,
+          dataLocal: localDateISO(),
+        })
+      );
+      if (falha) return setErro(falha);
+      setAberto(false);
+    });
+  }
+
+  const TITULOS = ["Qual máquina?", "O que vai fazer?", medicao === "horimetro" ? "Horímetro de agora" : "KM de agora"];
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={abrir}
+        className="w-full h-14 text-base font-semibold border-2 border-dashed border-emerald-400 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+      >
+        <Tractor className="w-5 h-5" />
+        Serviço da fazenda (sem OS)
+      </Button>
+
+      <Dialog open={aberto} onOpenChange={(v) => !v && !isPending && setAberto(false)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl dark:text-slate-100">
+              {passo > 0 && !(passo === 1 && maquinas.length === 1) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErro(null);
+                    setAviso(null);
+                    setPasso((p) => (p - 1) as 0 | 1 | 2);
+                  }}
+                  aria-label="Voltar"
+                  className="-ml-1 p-1 rounded-md text-produmar-600 hover:bg-produmar-50 dark:text-produmar-400 dark:hover:bg-slate-800"
+                >
+                  <ArrowLeft className="w-6 h-6" />
+                </button>
+              ) : (
+                <Tractor className="w-6 h-6 text-emerald-600" />
+              )}
+              {TITULOS[passo]}
+            </DialogTitle>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Serviço da fazenda · {passo + 1} de 3 · hoje, {formatDate(localDateISO())}
+            </p>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {passo > 0 && maquina && (
+              <p className="text-base font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <Truck className="w-5 h-5 text-produmar-600" />
+                {maquina.name}
+                {maquina.plate ? ` · ${maquina.plate}` : ""}
+              </p>
+            )}
+
+            {passo === 0 && (
+              <div className="space-y-2 max-h-[55vh] overflow-y-auto -mx-1 px-1">
+                {maquinas.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => escolher(m.id)}
+                    className="w-full text-left rounded-xl border-2 border-slate-200 dark:border-slate-700 px-4 py-3 hover:border-produmar-400 hover:bg-produmar-50 dark:hover:bg-slate-800 active:scale-[0.99] transition"
+                  >
+                    <p className="text-lg font-bold text-slate-800 dark:text-slate-100">
+                      {m.name}
+                      {m.plate ? (
+                        <span className="text-sm font-medium text-slate-500"> · {m.plate}</span>
+                      ) : null}
+                    </p>
+                    {m.ultima !== null && (
+                      <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                        Parou em {mostrarLeitura(m.ultima, m.tracking_type === "km" ? "km" : "horimetro")}
+                      </p>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {passo === 1 && (
+              <div className="space-y-2">
+                <Textarea
+                  value={oQue}
+                  onChange={(e) => setOQue(upperKeepingCaret(e))}
+                  placeholder="ex: LIMPEZA DO AÇUDE, GRADEAR O PIQUETE 3"
+                  rows={3}
+                  autoCapitalize="characters"
+                  autoFocus
+                  className="text-lg"
+                />
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  O escritório confere e diz em qual obra entra.
+                </p>
+              </div>
+            )}
+
+            {passo === 2 && maquina && (
+              <>
+                <CampoLeitura
+                  medicao={medicao}
+                  titulo={medicao === "horimetro" ? "Horímetro inicial" : "KM inicial"}
+                  valor={valor}
+                  onChange={(v) => {
+                    setValor(v);
+                    setAviso(null);
+                  }}
+                  ajuda={
+                    medicao === "horimetro"
+                      ? "Quanto a máquina está marcando agora, antes de começar."
+                      : "Quanto o painel está marcando agora, antes de sair."
+                  }
+                />
+                {maquina.ultima !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full h-12 text-base -mt-2"
+                    onClick={() => {
+                      setValor(leituraNoCampo(maquina.ultima as number));
+                      setAviso(null);
+                    }}
+                  >
+                    Usar {mostrarLeitura(maquina.ultima, medicao)} — onde a máquina parou
+                  </Button>
+                )}
+              </>
+            )}
+
+            <Aviso texto={aviso} />
+            <Erro texto={erro} />
+          </div>
+
+          {passo > 0 && (
+            <DialogFooter>
+              {passo === 1 ? (
+                <Button type="button" className="w-full h-14 text-lg" onClick={seguirDoQue}>
+                  Próximo
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  className="w-full h-14 text-lg bg-emerald-600 hover:bg-emerald-700"
+                  onClick={comecar}
+                  disabled={isPending}
+                >
+                  {isPending ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <PlayCircle className="w-5 h-5" />
+                  )}
+                  Começar serviço
+                </Button>
+              )}
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

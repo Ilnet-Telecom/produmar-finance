@@ -182,8 +182,30 @@ export default async function FrotaPage({
     }
   }
 
+  // SERVIÇO DA FAZENDA (migration 161): o que os operadores abriram sozinhos e
+  // ainda não foi conferido — de qualquer mês, até alguém confirmar. E as
+  // obras, para dizer onde as horas entram. Best-effort: sem a 161 as duas
+  // voltam vazias e a tela segue como era.
+  const [aConfirmarRes, obrasRes] = await Promise.all([
+    supabase
+      .from("machine_servicos")
+      .select("*")
+      .eq("pede_confirmacao", true)
+      .is("confirmada_em", null)
+      .order("service_date", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase.from("supply_obras").select("id, name, active").order("name"),
+  ]);
+  const aConfirmar = aConfirmarRes.error ? [] : ((aConfirmarRes.data as MachineServico[]) ?? []);
+  const obras =
+    aConfirmarRes.error || obrasRes.error
+      ? []
+      : ((obrasRes.data as { id: string; name: string; active: boolean }[]) ?? []);
+
   return (
     <FrotaPageClient
+      aConfirmar={aConfirmar}
+      obras={obras}
       machines={machines}
       ficha={(fichaRes.data as MachineFichaLinha[]) ?? []}
       servicos={servicos}

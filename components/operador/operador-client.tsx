@@ -37,7 +37,7 @@ import { TripFinishDialog } from "./trip-finish-dialog";
 import { PauseDialog } from "./pause-dialog";
 import { ResumeDialog } from "./resume-dialog";
 import { ForwardDialog } from "./forward-dialog";
-import { FrotaOSFinalizadas, FrotaOSList } from "./frota-os-list";
+import { FrotaOSFinalizadas, FrotaOSList, ServicoDaFazenda } from "./frota-os-list";
 import {
   startTrip,
   finishTrip,
@@ -48,6 +48,7 @@ import {
 import { osStatusLabel } from "@/lib/utils";
 import type {
   MachineServicoDoOperador,
+  MaquinaDaFazenda,
   ServiceBillingMode,
   ServiceOrder,
   ServiceOrderAttachment,
@@ -88,6 +89,8 @@ interface Props {
   frotaFinalizadas?: MachineServicoDoOperador[];
   /** A lista de OS de máquina não pôde ser carregada (migration pendente). */
   frotaIndisponivel?: boolean;
+  /** As máquinas que ele pode pegar no SERVIÇO DA FAZENDA, sem OS do escritório. */
+  maquinasDaFazenda?: MaquinaDaFazenda[];
   operadorName: string;
   /** Último km conhecido de cada veículo (facilita anotar o km no Iniciar). */
   lastKmByMachine?: Record<string, number>;
@@ -157,6 +160,7 @@ export function OperadorClient({
   frotaOS = [],
   frotaFinalizadas = [],
   frotaIndisponivel = false,
+  maquinasDaFazenda = [],
   operadorName,
   lastKmByMachine = {},
   operators = [],
@@ -375,6 +379,8 @@ export function OperadorClient({
           </p>
         </Card>
       )}
+      {/* Serviço da própria fazenda, sem OS aberta pelo escritório */}
+      {maquinasDaFazenda.length > 0 && <ServicoDaFazenda maquinas={maquinasDaFazenda} />}
       <FrotaOSList items={frotaOS} />
       {/* Summary bar */}
       <div className="grid grid-cols-2 gap-3">

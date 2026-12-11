@@ -2302,6 +2302,12 @@ export interface MachineServico {
   hourmeter_end?: number | null;
   km_start?: number | null;
   km_end?: number | null;
+  /** Obra em que as horas entram (migration 161) — supply_obras. */
+  obra_id?: string | null;
+  /** Aberta pelo próprio operador (serviço da fazenda): o escritório confirma. */
+  pede_confirmacao?: boolean;
+  confirmada_em?: string | null;
+  confirmada_por?: string | null;
   notes: string | null;
   created_by: string | null;
   created_at: string;
@@ -2436,6 +2442,19 @@ export interface MachineServicoDoOperador extends MachineServico {
    * a OS da tarde começa de onde a da manhã terminou. Nulo quando não há.
    */
   ultima_leitura?: { horimetro: number | null; km: number | null };
+}
+
+/**
+ * Máquina que o operador pode escolher no SERVIÇO DA FAZENDA (migration 161):
+ * as liberadas para ele, com onde cada uma parou na última leitura anotada.
+ */
+export interface MaquinaDaFazenda {
+  id: string;
+  name: string;
+  plate: string | null;
+  tracking_type: string | null;
+  /** A maior leitura já anotada nela (horímetro, ou km se ela mede km). */
+  ultima: number | null;
 }
 
 /** Gasto de uma máquina/veículo. Litros e marcação só no abastecimento. */

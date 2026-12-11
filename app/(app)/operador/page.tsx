@@ -2,13 +2,14 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserId, getProfile } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PAPEIS_QUE_RECEBEM_OS, nomeComPapel } from "@/lib/module-access";
+import { PAPEIS_QUE_RECEBEM_OS, nomeComPapel, recebeOs } from "@/lib/module-access";
 import { OperadorClient } from "@/components/operador/operador-client";
 import { COLUNAS_OS_SEM_ASSINATURA } from "@/lib/os-colunas";
 import { PreviewBanner } from "@/components/layout/preview-banner";
 import type {
   MachineServicoDoOperador,
   MachineServicoPausa,
+  MaquinaDaFazenda,
   Profile,
   ServiceOrder,
   ServiceOrderAttachment,
@@ -209,6 +210,65 @@ export default async function OperadorPage({
   }));
   const frotaFinalizadas = (frotaFeitasRes.data as MachineServicoDoOperador[]) ?? [];
 
+  // SERVIÇO DA FAZENDA (migration 161): as máquinas que ele pode pegar sem OS
+  // do escritório — as das categorias liberadas para ele (nenhuma marcada =
+  // todas) —, com onde cada uma parou, para o horímetro inicial vir num toque.
+  // Best-effort: falhou, o botão simplesmente não aparece.
+  let maquinasDaFazenda: MaquinaDaFazenda[] = [];
+  if (profile && recebeOs(profile.role)) {
+    const { data: maquinasRes } = await supabase
+      .from("machines")
+      .select("id, name, plate, category, tracking_type")
+      .eq("active", true)
+      .order("name");
+    const cats = profile.allowed_categories ?? [];
+    const liberadas = (
+      (maquinasRes as {
+        id: string;
+        name: string;
+        plate: string | null;
+        category: string | null;
+        tracking_type: string | null;
+      }[]) ?? []
+    ).filter((m) => cats.length === 0 || (m.category && cats.includes(m.category)));
+    if (liberadas.length > 0) {
+      const { data: leituras } = await supabase
+        .from("machine_servicos")
+        .select("machine_id, hourmeter_start, hourmeter_end, km_start, km_end")
+        .in(
+          "machine_id",
+          liberadas.map((m) => m.id)
+        )
+        .order("service_date", { ascending: false })
+        .limit(1000);
+      const maior = new Map<string, { h: number | null; km: number | null }>();
+      const sobe = (a: number | null, b: unknown) => {
+        const n = b === null || b === undefined ? NaN : Number(b);
+        return Number.isFinite(n) && (a === null || n > a) ? n : a;
+      };
+      for (const r of (leituras ?? []) as {
+        machine_id: string;
+        hourmeter_start: unknown;
+        hourmeter_end: unknown;
+        km_start: unknown;
+        km_end: unknown;
+      }[]) {
+        const cur = maior.get(r.machine_id) ?? { h: null, km: null };
+        cur.h = sobe(sobe(cur.h, r.hourmeter_start), r.hourmeter_end);
+        cur.km = sobe(sobe(cur.km, r.km_start), r.km_end);
+        maior.set(r.machine_id, cur);
+      }
+      maquinasDaFazenda = liberadas.map((m) => ({
+        id: m.id,
+        name: m.name,
+        plate: m.plate,
+        tracking_type: m.tracking_type,
+        ultima:
+          (m.tracking_type === "km" ? maior.get(m.id)?.km : maior.get(m.id)?.h) ?? null,
+      }));
+    }
+  }
+
   // A consulta da OS de máquina falha quando as migrations 073-075 ainda não
   // rodaram (tabela ou coluna que não existe). Sem este aviso o painel ficava
   // vazio sem dizer por quê — e quem está na rua achava que não tinha serviço.
@@ -317,6 +377,7 @@ export default async function OperadorPage({
       frotaOS={frotaOS}
       frotaFinalizadas={frotaFinalizadas}
       frotaIndisponivel={frotaIndisponivel}
+      maquinasDaFazenda={maquinasDaFazenda}
       operadorName={profile?.full_name ?? profile?.email ?? "Operador"}
       lastKmByMachine={lastKmByMachine}
       operators={operators}

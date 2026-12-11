@@ -19,6 +19,7 @@ import { SummaryStatCard } from "@/components/ui/summary-stat-card";
 import { QuickCreateMachineDialog } from "@/components/operacoes/quick-create-machine-dialog";
 import { cn, formatBRL, formatDate, machineCategoryLabel, paraBusca } from "@/lib/utils";
 import { DespesaDialog } from "./despesa-dialog";
+import { ServicoDialog } from "./servico-dialog";
 import { RelatorioOsTab } from "./relatorio-os-tab";
 import { RelatorioMensalTab } from "./relatorio-mensal-tab";
 import { VeiculoFichaDialog } from "./veiculo-ficha-dialog";
@@ -66,6 +67,10 @@ interface Props {
   parceriaPendente?: boolean;
   /** Migration 132 já rodou: a ficha deixa cadastrar o valor da hora. */
   valorHoraPronto?: boolean;
+  /** Serviços da fazenda que o operador abriu sozinho e ninguém conferiu (161). */
+  aConfirmar?: MachineServico[];
+  /** As obras — a OS da firma diz onde as horas entram (161). */
+  obras?: { id: string; name: string; active: boolean }[];
 }
 
 /**
@@ -127,6 +132,8 @@ export function FrotaPageClient({
   migrationPendente = false,
   parceriaPendente = false,
   valorHoraPronto = false,
+  aConfirmar = [],
+  obras = [],
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -139,6 +146,8 @@ export function FrotaPageClient({
 
   const [despesaOpen, setDespesaOpen] = useState(false);
   const [novoVeiculoOpen, setNovoVeiculoOpen] = useState(false);
+  /** O serviço da fazenda aberto para conferir. */
+  const [conferindo, setConferindo] = useState<MachineServico | null>(null);
 
   const [year, monthNum] = month.split("-").map(Number);
   const mesLabel = new Date(year, monthNum - 1, 1).toLocaleDateString("pt-BR", {
@@ -297,6 +306,69 @@ export function FrotaPageClient({
 
       {aba === "veiculos" ? (
       <>
+      {/* Serviço da fazenda: o operador abriu sozinho, falta o escritório
+          conferir, corrigir e dizer a obra. Fica aqui até confirmar. */}
+      {aConfirmar.length > 0 && (
+        <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/60 p-3 space-y-2 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+          <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+            Serviços da fazenda para conferir ({aConfirmar.length})
+          </p>
+          <p className="text-[12px] text-emerald-800/80 dark:text-emerald-300/80 -mt-1">
+            O operador abriu no celular, sem OS. Confira, corrija se precisar e escolha a
+            obra.
+          </p>
+          <div className="space-y-2">
+            {aConfirmar.map((s) => {
+              const maq = machines.find((m) => m.id === s.machine_id);
+              const medeKm = s.kind === "km";
+              const ini = medeKm ? s.km_start : s.hourmeter_start;
+              const fim = medeKm ? s.km_end : s.hourmeter_end;
+              const un = medeKm ? "km" : "h";
+              const fmt = (v: number | null | undefined) =>
+                v == null
+                  ? "—"
+                  : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+              const terminou = s.status === "concluida";
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setConferindo(s)}
+                  className="w-full text-left rounded-lg border border-emerald-200 bg-white px-3 py-2.5 hover:border-emerald-400 dark:border-emerald-900/50 dark:bg-slate-900"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                        {maq?.name ?? "Máquina"} · {formatDate(s.service_date)}
+                      </p>
+                      <p className="text-[12px] text-slate-600 dark:text-slate-300 break-words">
+                        {s.description || "sem descrição"}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {s.operator || "operador"} · {fmt(ini)} → {fmt(fim)} {un}
+                        {terminou && Number(s.quantity) > 0
+                          ? ` · ${fmt(Number(s.quantity))} ${un}`
+                          : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        "text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0",
+                        terminou
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
+                          : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                      )}
+                    >
+                      {terminou ? "Conferir" : "Em andamento"}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mês */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
         <MonthNav
@@ -561,6 +633,7 @@ export function FrotaPageClient({
           despesas={despesas.filter((d) => d.machine_id === fichaMachine.id)}
           contratantes={contratantes}
           operators={operators}
+          obras={obras}
           mesLabel={mesLabel}
           year={year}
           month={monthNum - 1}
@@ -568,6 +641,19 @@ export function FrotaPageClient({
           onNextMonth={() => navigateMonth(1)}
         />
       )}
+
+      {/* O serviço da fazenda sendo conferido */}
+      <ServicoDialog
+        open={!!conferindo}
+        onClose={() => setConferindo(null)}
+        servico={conferindo}
+        presetMachineId={conferindo?.machine_id}
+        machines={machines}
+        contratantes={contratantes}
+        operators={operators}
+        servicosExistentes={servicos}
+        obras={obras}
+      />
 
       {/* Despesa continua podendo ser lançada solta, escolhendo o veículo */}
       <DespesaDialog

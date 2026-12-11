@@ -76,6 +76,8 @@ const RECADO_094 =
 
 /** Erro de tabela que ainda não existe → recado que diz o que fazer. */
 function frotaError(error: { code?: string; message: string }): string {
+  if (/obra_id|pede_confirmacao|confirmada_/.test(error.message))
+    return "Rode a migration 161 no Supabase para o serviço da fazenda e a obra da OS";
   if (/hourmeter_|km_start|km_end|machine_servico_pausas/.test(error.message)) return RECADO_094;
   if (error.code === "42P01" || error.message.includes("machine_servicos"))
     return "Rode a migration 073 no Supabase para usar a ficha das máquinas";
@@ -135,6 +137,13 @@ export interface MachineServicoInput {
    * FINALIZAR do operador (o fim não pode ficar abaixo da última anotada).
    */
   pausas?: { id: string; pause_reading: number | null; resume_reading: number | null }[];
+  /**
+   * A obra em que as horas desta OS entram (migration 161). Ausente = não
+   * mexe; null = tira de obra.
+   */
+  obra_id?: string | null;
+  /** O escritório conferiu o serviço da fazenda que o operador abriu. */
+  confirmar?: boolean;
 }
 
 /** O pedaço do update que corrige as leituras do operador. */
@@ -276,9 +285,21 @@ export async function updateMachineServico(id: string, input: MachineServicoInpu
     .eq("id", id)
     .maybeSingle<{ assigned_to: string | null }>();
 
+  // A obra e a confirmação só entram quando a tela mandou: a OS editada antes
+  // da migration 161 (ou por outra tela) segue salvando como sempre.
+  const extra: Record<string, unknown> = {};
+  if (input.obra_id !== undefined) extra.obra_id = input.obra_id || null;
+  if (input.confirmar) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    extra.confirmada_em = new Date().toISOString();
+    extra.confirmada_por = user?.id ?? null;
+  }
+
   const { error } = await supabase
     .from("machine_servicos")
-    .update({ ...servicoRow(input), ...anotado })
+    .update({ ...servicoRow(input), ...anotado, ...extra })
     .eq("id", id);
 
   if (error) return { error: frotaError(error) };
@@ -381,6 +402,105 @@ export async function iniciarMachineServico(
       .eq("assigned_to", user.id));
   }
 
+  if (error) return { error: frotaError(error) };
+  revalidate();
+  return { ok: true };
+}
+
+/**
+ * SERVIÇO DA FAZENDA (migration 161): o operador abre a OS ele mesmo, sem o
+ * escritório ter mandado. Escolhe a máquina, diz o que vai fazer e anota a
+ * leitura de partida; a OS nasce com a data do celular, já em andamento, para
+ * ele, e PEDINDO CONFIRMAÇÃO — o escritório confere, corrige e diz a obra.
+ * Daí em diante é a OS de sempre: pausar, continuar, finalizar.
+ */
+export async function iniciarServicoDaFazenda(input: {
+  machineId: string;
+  descricao: string;
+  leitura: number | null;
+  /** O dia do celular — o servidor está em outro fuso. */
+  dataLocal: string;
+}) {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Não autenticado" };
+
+  const descricao = clean(input.descricao);
+  if (!descricao) return { error: "Diga o que vai ser feito" };
+  if (!input.machineId) return { error: "Escolha a máquina" };
+  const lida = leitura(input.leitura);
+
+  const [{ data: perfil }, { data: maquina }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name, email, allowed_categories")
+      .eq("id", user.id)
+      .maybeSingle<{ full_name: string | null; email: string; allowed_categories: string[] | null }>(),
+    supabase
+      .from("machines")
+      .select("id, name, category, tracking_type, active")
+      .eq("id", input.machineId)
+      .maybeSingle<{
+        id: string;
+        name: string;
+        category: string | null;
+        tracking_type: string | null;
+        active: boolean;
+      }>(),
+  ]);
+  if (!maquina || !maquina.active) return { error: "Máquina não encontrada" };
+  // as máquinas que liberaram para ele (vazio = todas)
+  const cats = perfil?.allowed_categories ?? [];
+  if (cats.length > 0 && !(maquina.category && cats.includes(maquina.category)))
+    return { error: "Esta máquina não está liberada para você" };
+
+  const medeKm = maquina.tracking_type === "km";
+  if (lida === null)
+    return { error: medeKm ? "Anote o KM do painel" : "Anote o horímetro da máquina" };
+
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(input.dataLocal ?? "")
+    ? input.dataLocal
+    : new Date().toISOString().slice(0, 10);
+
+  const { error } = await supabase.from("machine_servicos").insert({
+    machine_id: maquina.id,
+    service_date: dia,
+    // por hora (horímetro) ou por km (caminhão): as horas saem das leituras
+    kind: medeKm ? "km" : "hora",
+    quantity: 0,
+    unit_price: 0,
+    contratante: "FAZENDA",
+    description: descricao,
+    operator: clean(perfil?.full_name || perfil?.email || null),
+    internal: true,
+    status: "aberta",
+    paid: false,
+    assigned_to: user.id,
+    started_at: new Date().toISOString(),
+    hourmeter_start: medeKm ? null : lida,
+    km_start: medeKm ? lida : null,
+    created_by: user.id,
+    pede_confirmacao: true,
+  });
+  if (error) return { error: frotaError(error) };
+
+  revalidate();
+  return { ok: true };
+}
+
+/** O escritório conferiu o serviço da fazenda — sem mexer em mais nada. */
+export async function confirmarServicoDaFazenda(id: string) {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Não autenticado" };
+  const { error } = await supabase
+    .from("machine_servicos")
+    .update({ confirmada_em: new Date().toISOString(), confirmada_por: user.id })
+    .eq("id", id);
   if (error) return { error: frotaError(error) };
   revalidate();
   return { ok: true };

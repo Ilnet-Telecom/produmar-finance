@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight, Trash2, Truck } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Trash2, Truck } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -65,6 +65,12 @@ interface Props {
   operators?: { id: string; name: string }[];
   /** As OS já lançadas — para mostrar o que o dia já tem na mesma máquina. */
   servicosExistentes?: MachineServico[];
+  /**
+   * As obras (supply_obras) — a OS da própria firma diz em qual obra as horas
+   * entram (migration 161). Sem a lista, o campo não aparece e a obra gravada
+   * fica como está.
+   */
+  obras?: { id: string; name: string; active: boolean }[];
 }
 
 /** Uma frase do que cada cobrança quer dizer — para escolher sem dúvida. */
@@ -143,6 +149,7 @@ export function ServicoDialog({
   presetDate,
   operators = [],
   servicosExistentes = [],
+  obras = [],
 }: Props) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +184,8 @@ export function ServicoDialog({
   const [pausaCampos, setPausaCampos] = useState<Record<string, { parou: string; voltou: string }>>(
     {}
   );
+  /** Em qual obra as horas entram (migration 161). */
+  const [obraId, setObraId] = useState("");
 
   /** OS nova = passo a passo. A que já existe abre com tudo na tela. */
   const novo = !servico;
@@ -208,6 +217,7 @@ export function ServicoDialog({
     setOQueFoiFeito(servico?.completion_notes ?? "");
     setPausas([]);
     setPausaCampos({});
+    setObraId(servico?.obra_id ?? "");
     setPassoIdx(0);
     setError(null);
     setLancada(null);
@@ -396,10 +406,24 @@ export function ServicoDialog({
     salvar(false);
   }
 
-  /** `outra`: lança e já recomeça uma OS nova da mesma máquina, no mesmo dia. */
-  function salvar(outra: boolean) {
+  /**
+   * `outra`: lança e já recomeça uma OS nova da mesma máquina, no mesmo dia.
+   * `confirmar`: o serviço da fazenda que o operador abriu foi conferido.
+   */
+  function salvar(outra: boolean, confirmar = false) {
     setError(null);
     setLancada(null);
+    if (confirmar) {
+      if (status !== "concluida")
+        return setError(
+          "O operador ainda não finalizou este serviço. Confirme depois que ele finalizar — ou marque Concluída."
+        );
+      if (
+        !obraId &&
+        !confirm("Confirmar sem obra? As horas deste serviço não entram no custo de obra nenhuma.")
+      )
+        return;
+    }
 
     // No passo a passo, o Enter do teclado (e o "Próximo") só anda uma tela
     if (novo && !ultimoPasso) {
@@ -469,6 +493,9 @@ export function ServicoDialog({
         anotado: mexeuNoAnotado
           ? { medicao, inicio: ini, fim, completion_notes: oQueFoiFeito }
           : undefined,
+        // a obra só vai quando a tela tem a lista (senão não mexe na gravada)
+        obra_id: obras.length > 0 ? obraId || null : undefined,
+        confirmar: confirmar || undefined,
         pausas: pausasMudadas.length
           ? pausasMudadas.map((p) => ({
               id: p.id,
@@ -826,6 +853,40 @@ export function ServicoDialog({
       </div>
     </div>
   ) : null;
+
+  /** O serviço da fazenda que o operador abriu e o escritório ainda não conferiu. */
+  const aConfirmar = !!servico?.pede_confirmacao && !servico?.confirmada_em;
+
+  /**
+   * EM QUAL OBRA — o serviço da própria firma (o da fazenda, sobretudo) leva
+   * as horas para o custo da obra, pelo valor da hora da máquina.
+   */
+  const obrasNaLista = obras.filter((o) => o.active || o.id === obraId);
+  const campoObra =
+    obras.length > 0 && (internal || aConfirmar || !!obraId) ? (
+      <div className="space-y-1.5">
+        <Label htmlFor="ms_obra">Obra — onde estas horas entram</Label>
+        <select
+          id="ms_obra"
+          value={obraId}
+          onChange={(e) => setObraId(e.target.value)}
+          className="flex h-12 w-full rounded-md border border-slate-200 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:h-10 sm:text-sm"
+        >
+          <option value="">Nenhuma obra</option>
+          {obrasNaLista.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+              {o.active ? "" : " (encerrada)"}
+            </option>
+          ))}
+        </select>
+        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+          {kind === "hora"
+            ? "Concluída, as horas entram no custo da obra pelo valor da hora da máquina."
+            : "Só a OS por hora entra no custo da obra."}
+        </p>
+      </div>
+    ) : null;
 
   /** PRA QUEM VAI SER — o motivo de a ficha existir */
   const campoContratante = (
@@ -1198,10 +1259,21 @@ export function ServicoDialog({
         ) : (
           // ── OS QUE JÁ EXISTE: tudo na tela, para corrigir ──────────────────
           <form onSubmit={handleSubmit} className="space-y-4">
+            {aConfirmar && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <p className="font-semibold">Serviço da fazenda — falta conferir</p>
+                <p className="text-[12px] mt-0.5">
+                  {servico?.operator || "O operador"} abriu esta OS no celular, sem OS do
+                  escritório. Confira as leituras e o que foi feito, escolha a obra e toque em{" "}
+                  <strong>Salvar e confirmar</strong>.
+                </p>
+              </div>
+            )}
             {veiculoTravado ?? campoMaquina}
             {campoCobrancaCompacto}
             {campoValor}
             {campoAnotado}
+            {campoObra}
             {campoContratante}
             {campoData}
 
@@ -1259,6 +1331,18 @@ export function ServicoDialog({
               A OS fica aqui, na ficha do veículo — ela não vira lançamento no módulo
               Contas.
             </p>
+
+            {aConfirmar && (
+              <Button
+                type="button"
+                onClick={() => salvar(false, true)}
+                disabled={isPending}
+                className="w-full h-12 sm:h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <Check className="w-4 h-4" />
+                Salvar e confirmar
+              </Button>
+            )}
 
             {caixaDeErro}
 

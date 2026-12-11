@@ -94,6 +94,8 @@ interface Props {
   contratantes: string[];
   /** Operadores com login — para enviar a OS ao celular deles. */
   operators: { id: string; name: string }[];
+  /** As obras — a OS da firma diz onde as horas entram (migration 161). */
+  obras?: { id: string; name: string; active: boolean }[];
   /** "setembro de 2026" — o mês que a ficha está mostrando. */
   mesLabel: string;
   /** O mês da tela, para o calendário: ano e mês 0-11. */
@@ -125,6 +127,7 @@ export function VeiculoFichaDialog({
   despesas,
   contratantes,
   operators,
+  obras = [],
   mesLabel,
   year,
   month,
@@ -737,6 +740,7 @@ export function VeiculoFichaDialog({
         contratantes={contratantes}
         operators={operators}
         servicosExistentes={servicos}
+        obras={obras}
       />
       <DespesaDialog
         open={despesaOpen}
