@@ -286,13 +286,17 @@ export function UserManagementClient({ users, currentUserId }: Props) {
           const mods = u.allowed_modules ?? [];
           return (
             <div key={u.id} className="py-3 first:pt-0 last:pb-0">
-              <div className="flex items-center gap-3">
+              {/* No celular: nome, e-mail, veículos e módulos inteiros em cima;
+                  o selo e os botões numa linha embaixo. No computador, tudo
+                  numa linha só, como antes. */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <div className="flex items-start gap-3 flex-1 min-w-0 sm:items-center">
                 <div className="w-8 h-8 rounded-full bg-produmar-50 dark:bg-slate-800 flex items-center justify-center flex-shrink-0">
                   <Icon className="w-4 h-4 text-produmar-600 dark:text-produmar-400" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200 break-words sm:truncate">
                       {u.full_name || u.email}
                     </p>
                     {isMe && (
@@ -301,16 +305,16 @@ export function UserManagementClient({ users, currentUserId }: Props) {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{u.email}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500 break-all sm:truncate">{u.email}</p>
                   {isOperador && editingCatsId !== u.id && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 truncate mt-0.5">
+                    <p className="text-[11px] sm:text-[10px] text-amber-600 dark:text-amber-400 sm:truncate mt-0.5">
                       {cats.length > 0
                         ? cats.map(machineCategoryLabel).join(", ")
                         : "Todos os veículos"}
                     </p>
                   )}
                   {canHaveModules && editingModsId !== u.id && (
-                    <p className="text-[10px] text-produmar-600 dark:text-produmar-400 truncate mt-0.5">
+                    <p className="text-[11px] sm:text-[10px] text-produmar-600 dark:text-produmar-400 sm:truncate mt-0.5">
                       {mods.length > 0
                         ? mods.map(moduleLabel).join(", ")
                         : isOperador
@@ -319,6 +323,8 @@ export function UserManagementClient({ users, currentUserId }: Props) {
                     </p>
                   )}
                 </div>
+                </div>
+                <div className="flex items-center gap-1 pl-11 sm:pl-0 flex-shrink-0">
                 {/* O selo do perfil é o botão de mudar a permissão */}
                 {isMe ? (
                   <span
@@ -339,36 +345,36 @@ export function UserManagementClient({ users, currentUserId }: Props) {
                   <Link
                     href={espiar}
                     title={`Ver a tela de ${u.full_name || u.email}`}
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
+                    className="p-2 sm:p-1 text-slate-400 sm:text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
                   >
-                    <Smartphone className="w-3.5 h-3.5" />
+                    <Smartphone className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </Link>
                 )}
                 {isOperador && (
                   <button
                     onClick={() => (editingCatsId === u.id ? setEditingCatsId(null) : startEditCats(u))}
                     title="Editar veículos / máquinas"
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
+                    className="p-2 sm:p-1 text-slate-400 sm:text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
                   >
-                    <HardHat className="w-3.5 h-3.5" />
+                    <HardHat className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
                 {canHaveModules && (
                   <button
                     onClick={() => (editingModsId === u.id ? setEditingModsId(null) : startEditMods(u))}
                     title="Editar módulos liberados"
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
+                    className="p-2 sm:p-1 text-slate-400 sm:text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
                   >
-                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <LayoutGrid className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
                 {!isMe && (
                   <button
                     onClick={() => (senhaDeId === u.id ? setSenhaDeId(null) : abrirNovaSenha(u))}
                     title="Nova senha"
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
+                    className="p-2 sm:p-1 text-slate-400 sm:text-slate-300 dark:text-slate-600 hover:text-produmar-600 dark:hover:text-produmar-400 transition-colors flex-shrink-0"
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
+                    <KeyRound className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
                 {!isMe && (
@@ -376,11 +382,12 @@ export function UserManagementClient({ users, currentUserId }: Props) {
                     onClick={() => handleDelete(u.id, u.full_name ?? u.email)}
                     disabled={deletingId === u.id}
                     title="Remover usuário"
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-40 flex-shrink-0"
+                    className="p-2 sm:p-1 text-slate-400 sm:text-slate-300 dark:text-slate-600 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-40 flex-shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
+                </div>
               </div>
 
               {/* Nova senha: gera, confirma e mostra o recado para mandar */}
