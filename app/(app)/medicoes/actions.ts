@@ -23,7 +23,7 @@ export type MedicaoInput = {
 function erroDaMedicao(error: { code?: string; message: string }): string {
   // a política de escrita barrou (insert) ou o update não achou linha que pudesse mudar
   if (error.code === "42501" || error.code === "PGRST116")
-    return "Seu usuário não tem permissão para gravar no módulo Medições";
+    return "Seu usuário não tem permissão para gravar no módulo Medições (encarregado de obra: falta a migration 162)";
   if (
     error.code === "42P01" ||
     error.code === "PGRST205" ||
@@ -87,7 +87,7 @@ export async function salvarMedicao(id: string | null, m: MedicaoInput): Promise
         .single();
 
   if (error) return { error: erroDaMedicao(error) };
-  revalidatePath("/medicoes");
+  atualizarTelas();
   return { ok: true, id: (data as { id: string }).id };
 }
 
@@ -136,7 +136,7 @@ export async function salvarCerca(id: string | null, c: CercaInput): Promise<Res
         .single();
 
   if (error) return { error: erroDaMedicao(error) };
-  revalidatePath("/medir-cerca");
+  atualizarTelas();
   return { ok: true, id: (data as { id: string }).id };
 }
 
@@ -145,7 +145,14 @@ export async function excluirMedicao(id: string): Promise<{ ok: true } | { error
   const { error, count } = await supabase.from("medicoes").delete({ count: "exact" }).eq("id", id);
   if (error) return { error: erroDaMedicao(error) };
   if (count === 0) return { error: "Não foi possível apagar — confira se você tem o módulo Medições." };
+  atualizarTelas();
+  return { ok: true };
+}
+
+/** As listas do escritório e as do encarregado de obra (162) mostram a mesma tabela. */
+function atualizarTelas() {
   revalidatePath("/medicoes");
   revalidatePath("/medir-cerca");
-  return { ok: true };
+  revalidatePath("/tecnico/medicoes");
+  revalidatePath("/tecnico/medicoes/cerca");
 }

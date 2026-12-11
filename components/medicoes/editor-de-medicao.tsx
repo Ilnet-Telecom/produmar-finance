@@ -65,7 +65,14 @@ function lerRascunho(id: string | null, base: string | null): Rascunho | null {
 
 const precisaoTexto = (m: number) => `± ${m.toFixed(1).replace(".", ",")} m`;
 
-export function EditorDeMedicao({ medicao }: { medicao: Medicao | null }) {
+export function EditorDeMedicao({
+  medicao,
+  rota = "/medicoes",
+}: {
+  medicao: Medicao | null;
+  /** Onde a lista mora: /medicoes (escritório) ou /tecnico/medicoes (encarregado de obra). */
+  rota?: string;
+}) {
   const router = useRouter();
   const id = medicao?.id ?? null;
   const base = medicao?.updated_at ?? null;
@@ -141,7 +148,7 @@ export function EditorDeMedicao({ medicao }: { medicao: Medicao | null }) {
       }
       setMudou(false);
       if (!id) {
-        router.replace(`/medicoes/${r.id}`);
+        router.replace(`${rota}/${r.id}`);
       } else {
         setAviso({ tipo: "ok", texto: "Medição salva." });
         router.refresh();
@@ -162,7 +169,7 @@ export function EditorDeMedicao({ medicao }: { medicao: Medicao | null }) {
       } catch {
         // nada a limpar
       }
-      router.replace("/medicoes");
+      router.replace(rota);
     });
   }
 
@@ -191,7 +198,7 @@ export function EditorDeMedicao({ medicao }: { medicao: Medicao | null }) {
     <div className="mx-auto max-w-2xl space-y-4 animate-fade-in">
       <div className="flex items-center gap-2">
         <Link
-          href="/medicoes"
+          href={rota}
           className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           aria-label="Voltar para Medições"
         >

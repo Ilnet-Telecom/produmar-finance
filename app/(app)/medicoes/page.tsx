@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { MedicoesClient } from "@/components/medicoes/medicoes-client";
+import { donosDasMedicoes } from "@/lib/medicoes-donos";
 import type { Medicao } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -14,5 +15,7 @@ export default async function MedicoesPage() {
 
   // as medidas de cerca (148) ficam na aba Medir cerca, não na lista de lotes
   const lotes = ((data as Medicao[]) ?? []).filter((m) => m.tipo !== "cerca");
-  return <MedicoesClient medicoes={lotes} migrationPendente={!!error} />;
+  // o que o encarregado de obra mediu fica na aba com o nome dele
+  const donos = await donosDasMedicoes(lotes);
+  return <MedicoesClient medicoes={lotes} migrationPendente={!!error} donos={donos} />;
 }

@@ -131,7 +131,13 @@ export async function updateSession(request: NextRequest) {
 
     // Técnico: só a tela de "usei este material". Ele avisa o que gastou na
     // obra; o saldo só cai quando o chefe dá baixa. Nada de hub nem módulos.
-    if (role === "tecnico" && !path.startsWith("/tecnico") && !isPublicRoute) {
+    // O PDF da medição dele também abre (aba Medições, migration 162).
+    if (
+      role === "tecnico" &&
+      !path.startsWith("/tecnico") &&
+      !path.startsWith("/imprimir/medicao/") &&
+      !isPublicRoute
+    ) {
       return redirectTo("/tecnico");
     }
 

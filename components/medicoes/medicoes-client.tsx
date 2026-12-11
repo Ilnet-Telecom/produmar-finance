@@ -9,15 +9,26 @@ import { formatarHectares, formatarM2 } from "@/lib/medicao-lote";
 import { formatarMetros } from "@/lib/medir-cerca";
 import { formatDate } from "@/lib/utils";
 import type { Medicao } from "@/lib/types";
+import { AbasDeQuemMediu, useAbasDeQuemMediu } from "./abas-de-quem-mediu";
 
 /** A lista das medições salvas, com a miniatura do lote, a área e o PDF. */
 export function MedicoesClient({
-  medicoes,
+  medicoes: todas,
   migrationPendente,
+  rota = "/medicoes",
+  donos,
+  topo,
 }: {
   medicoes: Medicao[];
   migrationPendente: boolean;
+  /** Onde a tela mora: /medicoes (escritório) ou /tecnico/medicoes (encarregado de obra). */
+  rota?: string;
+  /** Medição → nome da aba de quem mediu (Escritório, Magayver…). */
+  donos?: Record<string, string>;
+  /** O que vai entre o título e a lista (a troca Lotes / Cerca do encarregado). */
+  topo?: React.ReactNode;
 }) {
+  const { abas, aba, setAba, daAba: medicoes } = useAbasDeQuemMediu(todas, donos);
   const [busca, setBusca] = useState("");
   const termo = busca
     .trim()
@@ -45,13 +56,17 @@ export function MedicoesClient({
           </p>
         </div>
         <Link
-          href="/medicoes/nova"
+          href={`${rota}/nova`}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-produmar-600 px-4 text-base font-medium text-white shadow-sm hover:bg-produmar-700 sm:h-10 sm:text-sm"
         >
           <Plus className="h-4 w-4" />
           Nova medição
         </Link>
       </div>
+
+      {topo}
+
+      <AbasDeQuemMediu abas={abas} aba={aba} onChange={setAba} />
 
       {migrationPendente && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-400">
@@ -95,7 +110,7 @@ export function MedicoesClient({
                 key={m.id}
                 className="flex items-stretch gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900"
               >
-                <Link href={`/medicoes/${m.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <Link href={`${rota}/${m.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <MapaDoLote pontos={m.pontos ?? []} simples className="h-[68px] w-[90px] shrink-0" />
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-800 dark:text-slate-100">{m.nome}</p>

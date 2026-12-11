@@ -11,6 +11,7 @@ import { OpcaoModoPreciso, PainelDaLeitura, useLeituraGps, type Modo } from "@/c
 import { excluirMedicao, salvarCerca } from "@/app/(app)/medicoes/actions";
 import { formatDate } from "@/lib/utils";
 import type { Medicao } from "@/lib/types";
+import { AbasDeQuemMediu, useAbasDeQuemMediu } from "@/components/medicoes/abas-de-quem-mediu";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MEDIDOR DE CERCA — marca o 1º ponto, anda até o 2º, marca de novo: a tela
@@ -53,7 +54,15 @@ function lerGuardado(): Guardado {
   return { pontos: [], fechado: false, modo: "normal", id: null, nome: "", local: "" };
 }
 
-export function MedidorDeCerca({ salvas = [] }: { salvas?: Medicao[] }) {
+export function MedidorDeCerca({
+  salvas = [],
+  donos,
+}: {
+  salvas?: Medicao[];
+  /** Medição → nome da aba de quem mediu (Escritório, Magayver…). */
+  donos?: Record<string, string>;
+}) {
+  const { abas, aba, setAba, daAba: salvasDaAba } = useAbasDeQuemMediu(salvas, donos);
   const router = useRouter();
   const [pontos, setPontos] = useState<PontoGps[]>([]);
   const [fechado, setFechado] = useState(false);
@@ -338,7 +347,11 @@ export function MedidorDeCerca({ salvas = [] }: { salvas?: Medicao[] }) {
       {salvas.length > 0 && (
         <div className="space-y-2 pt-2">
           <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Cercas salvas</h2>
-          {salvas.map((m) => (
+          <AbasDeQuemMediu abas={abas} aba={aba} onChange={setAba} />
+          {salvasDaAba.length === 0 && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">Nenhuma cerca salva nesta aba.</p>
+          )}
+          {salvasDaAba.map((m) => (
             <div
               key={m.id}
               className={`flex items-center gap-3 rounded-2xl border bg-white p-3 dark:bg-slate-900 ${

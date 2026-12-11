@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fence, PackageOpen, Users } from "lucide-react";
+import { Fence, LandPlot, PackageOpen, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ABAS = [
   { href: "/tecnico", label: "Material", icon: PackageOpen },
   { href: "/tecnico/diaristas", label: "Colaborador", icon: Users },
   { href: "/tecnico/cerca", label: "Cerca", icon: Fence },
+  // o lote e a cerca medidos pelo GPS (a tela de Medições do escritório)
+  { href: "/tecnico/medicoes", label: "Medições", icon: LandPlot },
 ];
 
 /**
@@ -24,7 +26,10 @@ export function TecnicoNav() {
     <div className="flex gap-1 bg-slate-100 dark:bg-slate-800 rounded-xl p-1 mb-4">
       {ABAS.map((aba) => {
         const Icon = aba.icon;
-        const active = pathname === aba.href;
+        // Medições tem telas dentro (nova, aberta, cerca): a aba fica acesa nelas
+        const active =
+          pathname === aba.href ||
+          (aba.href === "/tecnico/medicoes" && pathname.startsWith("/tecnico/medicoes/"));
         return (
           <Link
             key={aba.href}

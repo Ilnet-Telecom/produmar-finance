@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { MedidorDeCerca } from "@/components/obras/medidor-de-cerca";
+import { donosDasMedicoes } from "@/lib/medicoes-donos";
 import type { Medicao } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ export default async function MedirCercaPage() {
   // select("*") e filtro aqui: antes da 148 não há coluna tipo, e a tela segue funcionando
   const { data } = await supabase.from("medicoes").select("*").order("created_at", { ascending: false });
   const salvas = ((data as Medicao[]) ?? []).filter((m) => m.tipo === "cerca");
+  // o que o encarregado de obra mediu fica na aba com o nome dele
+  const donos = await donosDasMedicoes(salvas);
 
   return (
     <div className="space-y-5 animate-fade-in max-w-md">
@@ -23,7 +26,7 @@ export default async function MedirCercaPage() {
           Marque o começo e o fim da cerca pelo GPS — o sistema dá a metragem
         </p>
       </div>
-      <MedidorDeCerca salvas={salvas} />
+      <MedidorDeCerca salvas={salvas} donos={donos} />
     </div>
   );
 }
