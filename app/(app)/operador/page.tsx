@@ -263,6 +263,30 @@ export default async function OperadorPage({
         cur.km = sobe(sobe(cur.km, r.km_start), r.km_end);
         maior.set(r.machine_id, cur);
       }
+      // as pausas e voltas também contam: a OS ainda aberta já passou dali
+      const { data: pausasMaq } = await supabase
+        .from("machine_servico_pausas")
+        .select("pause_reading, resume_reading, machine_servicos!inner(machine_id, km_start, km_end)")
+        .in(
+          "machine_servicos.machine_id",
+          liberadas.map((m) => m.id)
+        )
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      for (const p of (pausasMaq ?? []) as unknown as {
+        pause_reading: unknown;
+        resume_reading: unknown;
+        machine_servicos: { machine_id: string; km_start: unknown; km_end: unknown } | null;
+      }[]) {
+        const os = p.machine_servicos;
+        if (!os) continue;
+        const cur = maior.get(os.machine_id) ?? { h: null, km: null };
+        // a pausa não diz o que mede: vale o da OS (km anotado = km)
+        if (os.km_start != null || os.km_end != null)
+          cur.km = sobe(sobe(cur.km, p.pause_reading), p.resume_reading);
+        else cur.h = sobe(sobe(cur.h, p.pause_reading), p.resume_reading);
+        maior.set(os.machine_id, cur);
+      }
       maquinasDaFazenda = liberadas.map((m) => ({
         id: m.id,
         name: m.name,
