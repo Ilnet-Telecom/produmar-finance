@@ -215,7 +215,12 @@ export default async function OperadorPage({
   // todas) —, com onde cada uma parou, para o horímetro inicial vir num toque.
   // Best-effort: falhou, o botão simplesmente não aparece.
   let maquinasDaFazenda: MaquinaDaFazenda[] = [];
-  if (profile && recebeOs(profile.role)) {
+  // sem a migration 161 a coluna não existe: o botão nem aparece
+  const fazendaPronta =
+    !!profile &&
+    recebeOs(profile.role) &&
+    !(await supabase.from("machine_servicos").select("pede_confirmacao").limit(1)).error;
+  if (fazendaPronta) {
     const { data: maquinasRes } = await supabase
       .from("machines")
       .select("id, name, plate, category, tracking_type")
