@@ -173,6 +173,10 @@ export function ServicoDialog({
   const [oQueFoiFeito, setOQueFoiFeito] = useState("");
   /** As paradas da OS: o que a máquina andou em outra OS não é desta. */
   const [pausas, setPausas] = useState<MachineServicoPausa[]>([]);
+  /** As leituras de cada pausa como estão nos campos — o escritório corrige aqui. */
+  const [pausaCampos, setPausaCampos] = useState<Record<string, { parou: string; voltou: string }>>(
+    {}
+  );
 
   /** OS nova = passo a passo. A que já existe abre com tudo na tela. */
   const novo = !servico;
@@ -203,6 +207,7 @@ export function ServicoDialog({
     setLeituraFim(leituraParaCampo(temKm ? servico?.km_end : servico?.hourmeter_end));
     setOQueFoiFeito(servico?.completion_notes ?? "");
     setPausas([]);
+    setPausaCampos({});
     setPassoIdx(0);
     setError(null);
     setLancada(null);
@@ -258,7 +263,17 @@ export function ServicoDialog({
     let vivo = true;
     (async () => {
       const r = await pausasDaOsDaMaquina(servico.id);
-      if (vivo) setPausas((r.pausas as MachineServicoPausa[]) ?? []);
+      if (!vivo) return;
+      const lista = (r.pausas as MachineServicoPausa[]) ?? [];
+      setPausas(lista);
+      setPausaCampos(
+        Object.fromEntries(
+          lista.map((p) => [
+            p.id,
+            { parou: leituraParaCampo(p.pause_reading), voltou: leituraParaCampo(p.resume_reading) },
+          ])
+        )
+      );
     })();
     return () => {
       vivo = false;
@@ -267,11 +282,29 @@ export function ServicoDialog({
 
   const ini = lerLeitura(leituraIni);
   const fim = lerLeitura(leituraFim);
+  /** As pausas com as leituras que estão nos campos (já corrigidas, se mexeram). */
+  const pausasNaTela = useMemo(
+    () =>
+      pausas.map((p) => {
+        const c = pausaCampos[p.id];
+        if (!c) return p;
+        return { ...p, pause_reading: lerLeitura(c.parou), resume_reading: lerLeitura(c.voltou) };
+      }),
+    [pausas, pausaCampos]
+  );
+  /** Só as pausas em que o escritório mexeu — o resto não é regravado. */
+  const pausasMudadas = pausasNaTela.filter((p, i) => {
+    const antes = pausas[i];
+    return (
+      lerLeitura(leituraParaCampo(antes.pause_reading)) !== p.pause_reading ||
+      lerLeitura(leituraParaCampo(antes.resume_reading)) !== p.resume_reading
+    );
+  });
   /** Horas (ou km) desta OS pelas leituras, tirando o que andou em outra OS na pausa. */
   const pelasLeituras = useMemo(() => {
     if (ini === null || fim === null || fim < ini) return null;
     let emOutra = 0;
-    for (const p of pausas) {
+    for (const p of pausasNaTela) {
       const parou = p.pause_reading == null ? null : Number(p.pause_reading);
       const voltou = p.resume_time
         ? p.resume_reading == null
@@ -282,7 +315,7 @@ export function ServicoDialog({
       if (voltou > parou) emOutra += Math.min(voltou, fim) - parou;
     }
     return Math.max(0, Math.round((fim - ini - emOutra) * 10) / 10);
-  }, [ini, fim, pausas]);
+  }, [ini, fim, pausasNaTela]);
   /** Mudou alguma coisa do que o operador anotou? */
   const mexeuNoAnotado =
     mostraAnotado &&
@@ -394,6 +427,18 @@ export function ServicoDialog({
       if (leituraFim.trim() && fim === null) return setError("A leitura final não é um número");
       if (ini !== null && fim !== null && fim < ini)
         return setError("A leitura final não pode ser menor que a inicial");
+      for (const p of pausas) {
+        const c = pausaCampos[p.id];
+        if (!c) continue;
+        if ((c.parou.trim() && lerLeitura(c.parou) === null) || (c.voltou.trim() && lerLeitura(c.voltou) === null))
+          return setError(`Na ${p.pause_number}ª pausa, a leitura não é um número`);
+        const parou = lerLeitura(c.parou);
+        const voltou = lerLeitura(c.voltou);
+        if (parou !== null && voltou !== null && voltou < parou)
+          return setError(
+            `Na ${p.pause_number}ª pausa, a volta não pode ser menor que a parada`
+          );
+      }
     }
 
     startTransition(async () => {
@@ -423,6 +468,13 @@ export function ServicoDialog({
         // pode apagar a leitura que o operador acabou de mandar do celular.
         anotado: mexeuNoAnotado
           ? { medicao, inicio: ini, fim, completion_notes: oQueFoiFeito }
+          : undefined,
+        pausas: pausasMudadas.length
+          ? pausasMudadas.map((p) => ({
+              id: p.id,
+              pause_reading: p.pause_reading,
+              resume_reading: p.resume_reading,
+            }))
           : undefined,
       };
       const r = servico
@@ -686,6 +738,59 @@ export function ServicoDialog({
           />
         </div>
       </div>
+
+      {/* As pausas: onde a máquina parou e onde voltou. Uma volta digitada
+          errada (1.985 no lugar de 1.685) trava o FINALIZAR do operador e
+          desconta horas que não existiram — corrige aqui. */}
+      {pausas.map((p) => {
+        const c = pausaCampos[p.id] ?? { parou: "", voltou: "" };
+        const mudar = (campo: "parou" | "voltou", v: string) =>
+          setPausaCampos((m) => ({ ...m, [p.id]: { ...c, [campo]: v } }));
+        return (
+          <div key={p.id} className="space-y-1.5">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {p.pause_number}ª pausa
+              <span className="font-normal text-slate-500 dark:text-slate-400">
+                {p.pause_date ? ` · parou ${formatDate(p.pause_date)}` : ""}
+                {p.pause_time ? ` ${p.pause_time.slice(0, 5)}` : ""}
+                {p.resume_date ? ` · voltou ${formatDate(p.resume_date)}` : ""}
+                {p.resume_time ? ` ${p.resume_time.slice(0, 5)}` : ""}
+                {!p.resume_time ? " · ainda parada" : ""}
+              </span>
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor={`ms_pausa_parou_${p.id}`} className="text-[11px]">
+                  Parou em
+                </Label>
+                <Input
+                  id={`ms_pausa_parou_${p.id}`}
+                  value={c.parou}
+                  onChange={(e) => mudar("parou", e.target.value)}
+                  placeholder="não anotado"
+                  className="h-12 tabular-nums sm:h-10"
+                  inputMode="decimal"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`ms_pausa_voltou_${p.id}`} className="text-[11px]">
+                  Voltou em
+                </Label>
+                <Input
+                  id={`ms_pausa_voltou_${p.id}`}
+                  value={c.voltou}
+                  onChange={(e) => mudar("voltou", e.target.value)}
+                  placeholder={p.resume_time ? "não anotado" : "ainda parada"}
+                  className="h-12 tabular-nums sm:h-10"
+                  inputMode="decimal"
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })}
 
       {pelasLeituras !== null && (
         <div className="flex items-center justify-between gap-2 text-xs">

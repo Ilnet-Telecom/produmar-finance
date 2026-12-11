@@ -129,6 +129,12 @@ export interface MachineServicoInput {
     fim: number | null;
     completion_notes: string | null;
   };
+  /**
+   * As leituras das PAUSAS corrigidas no escritório — onde parou e onde voltou.
+   * Só as que mudaram. Um 1.985 digitado no lugar de 1.685 na volta trava o
+   * FINALIZAR do operador (o fim não pode ficar abaixo da última anotada).
+   */
+  pausas?: { id: string; pause_reading: number | null; resume_reading: number | null }[];
 }
 
 /** O pedaço do update que corrige as leituras do operador. */
@@ -249,6 +255,17 @@ export async function updateMachineServico(id: string, input: MachineServicoInpu
     if ("error" in r) return { error: r.error };
     anotado = r.patch;
   }
+  const pausasCorrigidas = (input.pausas ?? []).map((p) => ({
+    id: p.id,
+    pause_reading: leitura(p.pause_reading),
+    resume_reading: leitura(p.resume_reading),
+  }));
+  for (const p of pausasCorrigidas) {
+    if (p.pause_reading !== null && p.resume_reading !== null && p.resume_reading < p.pause_reading)
+      return {
+        error: `Na pausa, a leitura da volta (${mostrar(p.resume_reading)}) não pode ser menor que a de quando parou (${mostrar(p.pause_reading)}).`,
+      };
+  }
 
   // Quem era o dono antes: avisa SÓ quando a OS troca de mão. Reeditar uma OS
   // que já era dele não é novidade, e celular que apita à toa é celular que ele
@@ -265,6 +282,16 @@ export async function updateMachineServico(id: string, input: MachineServicoInpu
     .eq("id", id);
 
   if (error) return { error: frotaError(error) };
+
+  // As pausas corrigidas — presas a ESTA OS, para não mexer na pausa de outra.
+  for (const p of pausasCorrigidas) {
+    const { error: erroPausa } = await supabase
+      .from("machine_servico_pausas")
+      .update({ pause_reading: p.pause_reading, resume_reading: p.resume_reading })
+      .eq("id", p.id)
+      .eq("machine_servico_id", id);
+    if (erroPausa) return { error: frotaError(erroPausa) };
+  }
 
   const trocouDeMao = !!input.assigned_to && input.assigned_to !== antes?.assigned_to;
   const aviso = trocouDeMao
@@ -605,7 +632,7 @@ export async function finalizarMachineServico(
     const { ultima } = await leiturasDaOs(supabase, id);
     if (fimLido !== null && ultima !== null && fimLido < ultima)
       return {
-        error: `A leitura final (${mostrar(fimLido)}) não pode ser menor que a última anotada neste serviço (${mostrar(ultima)}), na pausa ou na volta.`,
+        error: `A leitura final (${mostrar(fimLido)}) não pode ser menor que a última anotada neste serviço (${mostrar(ultima)}), na pausa ou na volta. Se a pausa foi anotada errado, peça ao escritório para corrigir no "editar" da OS.`,
       };
   }
 

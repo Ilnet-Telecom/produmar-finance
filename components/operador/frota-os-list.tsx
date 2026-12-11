@@ -1435,7 +1435,7 @@ function FinalizarFrotaOSDialog({
     const ultima = ultimaDaOs(os, medicao);
     if (!semPartida && ultima !== null && fim < ultima) {
       return setErro(
-        `A leitura final não pode ser menor que ${mostrarLeitura(ultima, medicao)} — a última anotada neste serviço (na pausa ou na volta).`
+        `A leitura final não pode ser menor que ${mostrarLeitura(ultima, medicao)} — a última anotada neste serviço (na pausa ou na volta). Se a pausa foi anotada errado, peça ao escritório para corrigir no "editar" da OS.`
       );
     }
 
