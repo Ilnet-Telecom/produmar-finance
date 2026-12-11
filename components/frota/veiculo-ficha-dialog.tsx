@@ -686,7 +686,19 @@ export function VeiculoFichaDialog({
                               </button>
                             )}
                             {editavel && (
-                              <Pencil className="w-3 h-3 text-slate-300 dark:text-slate-600" />
+                              <button
+                                type="button"
+                                title={servico ? "Corrigir esta OS" : "Corrigir esta despesa"}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (servico) abrirServico(servico);
+                                  else abrirDespesa(despesa);
+                                }}
+                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-produmar-300 text-produmar-700 dark:border-produmar-700 dark:text-produmar-300 flex items-center gap-1 hover:bg-produmar-50 dark:hover:bg-produmar-900/30"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                editar
+                              </button>
                             )}
                           </span>
                         </div>
@@ -699,7 +711,8 @@ export function VeiculoFichaDialog({
               <p className="text-[11px] text-slate-400 dark:text-slate-500">
                 Toque em <strong>histórico</strong> para ver o que tem dentro da OS:
                 horas trabalhadas, km rodado, viagens e material carregado.{" "}
-                A OS e a despesa lançadas na ficha se corrigem com um toque na linha. As
+                A OS e a despesa lançadas na ficha se corrigem em <strong>editar</strong> —
+                inclusive o horímetro, o km e o que o operador escreveu no celular. As
                 linhas que vieram do módulo Operações são só leitura aqui — elas se
                 corrigem lá.
               </p>

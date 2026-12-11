@@ -118,6 +118,34 @@ export interface MachineServicoInput {
   /** Operador para quem a OS vai — vazio deixa a OS só no escritório. */
   assigned_to?: string | null;
   notes?: string | null;
+  /**
+   * A CORREÇÃO DO ESCRITÓRIO no que o operador anotou no celular — o horímetro
+   * (ou o km) de quando começou e de quando terminou, e o que foi feito. Só vem
+   * quando a tela de editar mostrou esses campos; sem ele, nada disso é tocado.
+   */
+  anotado?: {
+    medicao: "horimetro" | "km";
+    inicio: number | null;
+    fim: number | null;
+    completion_notes: string | null;
+  };
+}
+
+/** O pedaço do update que corrige as leituras do operador. */
+function anotadoRow(anotado: NonNullable<MachineServicoInput["anotado"]>) {
+  const inicio = leitura(anotado.inicio);
+  const fim = leitura(anotado.fim);
+  if (inicio !== null && fim !== null && fim < inicio) {
+    return {
+      error: `A leitura final (${mostrar(fim)}) não pode ser menor que a inicial (${mostrar(inicio)}).`,
+    };
+  }
+  const patch: Record<string, unknown> =
+    anotado.medicao === "km"
+      ? { km_start: inicio, km_end: fim }
+      : { hourmeter_start: inicio, hourmeter_end: fim };
+  patch.completion_notes = clean(anotado.completion_notes);
+  return { patch };
 }
 
 function servicoRow(input: MachineServicoInput) {
@@ -214,6 +242,14 @@ export async function updateMachineServico(id: string, input: MachineServicoInpu
   const falta = servicoInvalido(input);
   if (falta) return { error: falta };
 
+  // O que o operador anotou, se a tela trouxe a correção
+  let anotado: Record<string, unknown> = {};
+  if (input.anotado) {
+    const r = anotadoRow(input.anotado);
+    if ("error" in r) return { error: r.error };
+    anotado = r.patch;
+  }
+
   // Quem era o dono antes: avisa SÓ quando a OS troca de mão. Reeditar uma OS
   // que já era dele não é novidade, e celular que apita à toa é celular que ele
   // silencia.
@@ -225,7 +261,7 @@ export async function updateMachineServico(id: string, input: MachineServicoInpu
 
   const { error } = await supabase
     .from("machine_servicos")
-    .update(servicoRow(input))
+    .update({ ...servicoRow(input), ...anotado })
     .eq("id", id);
 
   if (error) return { error: frotaError(error) };

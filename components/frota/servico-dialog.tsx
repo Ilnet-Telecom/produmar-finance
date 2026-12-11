@@ -29,6 +29,7 @@ import {
 import {
   createMachineServico,
   deleteMachineServico,
+  pausasDaOsDaMaquina,
   updateMachineServico,
 } from "@/app/(app)/frota/actions";
 import {
@@ -43,6 +44,7 @@ import {
   type Machine,
   type MachineServico,
   type MachineServicoKind,
+  type MachineServicoPausa,
   type MachineServicoStatus,
 } from "@/lib/types";
 import { AvisoDoCelular } from "@/components/operador/aviso-do-celular";
@@ -84,6 +86,21 @@ function textoDaOs(contratante: string | null | undefined, kind: string, quantit
         ? ` ${formatQty(quantity)} ${quantity === 1 ? m.unit : m.unitPlural}`
         : " (a contar)";
   return `${contratante?.trim() || "SEM CONTRATANTE"} · ${m.label}${conta}`;
+}
+
+/** Leitura do banco no jeito de editar: 1564,5 (sem ponto de milhar). */
+function leituraParaCampo(v?: number | null): string {
+  if (v === null || v === undefined || String(v) === "") return "";
+  const n = Number(v);
+  return Number.isFinite(n) ? String(n).replace(".", ",") : "";
+}
+
+/** O que foi digitado no campo da leitura: "1564,5", "1.564,5" ou "1564.5". */
+function lerLeitura(texto: string): number | null {
+  const t = texto.trim();
+  if (!t) return null;
+  const n = t.includes(",") ? parseMoney(t) : parseFloat(t);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /** As telas da OS nova, na ordem em que aparecem. */
@@ -150,6 +167,12 @@ export function ServicoDialog({
   const [status, setStatus] = useState<MachineServicoStatus>("aberta");
   const [paid, setPaid] = useState(false);
   const [notes, setNotes] = useState("");
+  /** O que o operador anotou no celular — o escritório corrige aqui. */
+  const [leituraIni, setLeituraIni] = useState("");
+  const [leituraFim, setLeituraFim] = useState("");
+  const [oQueFoiFeito, setOQueFoiFeito] = useState("");
+  /** As paradas da OS: o que a máquina andou em outra OS não é desta. */
+  const [pausas, setPausas] = useState<MachineServicoPausa[]>([]);
 
   /** OS nova = passo a passo. A que já existe abre com tudo na tela. */
   const novo = !servico;
@@ -175,6 +198,11 @@ export function ServicoDialog({
     setStatus(servico?.status ?? "aberta");
     setPaid(servico?.paid ?? false);
     setNotes(servico?.notes ?? "");
+    const temKm = servico?.km_start != null || servico?.km_end != null;
+    setLeituraIni(leituraParaCampo(temKm ? servico?.km_start : servico?.hourmeter_start));
+    setLeituraFim(leituraParaCampo(temKm ? servico?.km_end : servico?.hourmeter_end));
+    setOQueFoiFeito(servico?.completion_notes ?? "");
+    setPausas([]);
     setPassoIdx(0);
     setError(null);
     setLancada(null);
@@ -196,6 +224,76 @@ export function ServicoDialog({
     () => machines.find((m) => m.id === machineId) ?? null,
     [machines, machineId]
   );
+
+  /**
+   * O que esta OS mede: o que já foi anotado nela manda (km gravado = km);
+   * sem nada anotado, vale o que a máquina mede — como no celular do operador.
+   */
+  const medicao: "horimetro" | "km" =
+    servico?.km_start != null || servico?.km_end != null
+      ? "km"
+      : servico?.hourmeter_start != null || servico?.hourmeter_end != null
+        ? "horimetro"
+        : machine?.tracking_type === "km"
+          ? "km"
+          : "horimetro";
+
+  /**
+   * A parte do operador aparece na OS que foi para o celular de alguém ou que
+   * já tem alguma coisa anotada — a lançada só no escritório não tem o que corrigir.
+   */
+  const mostraAnotado =
+    !!servico &&
+    (!!servico.assigned_to ||
+      !!servico.started_at ||
+      servico.hourmeter_start != null ||
+      servico.hourmeter_end != null ||
+      servico.km_start != null ||
+      servico.km_end != null ||
+      !!servico.completion_notes);
+
+  // As paradas só servem para refazer a conta das horas/km: vêm na hora.
+  useEffect(() => {
+    if (!open || !servico || !mostraAnotado) return;
+    let vivo = true;
+    (async () => {
+      const r = await pausasDaOsDaMaquina(servico.id);
+      if (vivo) setPausas((r.pausas as MachineServicoPausa[]) ?? []);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [open, servico, mostraAnotado]);
+
+  const ini = lerLeitura(leituraIni);
+  const fim = lerLeitura(leituraFim);
+  /** Horas (ou km) desta OS pelas leituras, tirando o que andou em outra OS na pausa. */
+  const pelasLeituras = useMemo(() => {
+    if (ini === null || fim === null || fim < ini) return null;
+    let emOutra = 0;
+    for (const p of pausas) {
+      const parou = p.pause_reading == null ? null : Number(p.pause_reading);
+      const voltou = p.resume_time
+        ? p.resume_reading == null
+          ? null
+          : Number(p.resume_reading)
+        : fim;
+      if (parou === null || voltou === null || parou < ini || parou > fim) continue;
+      if (voltou > parou) emOutra += Math.min(voltou, fim) - parou;
+    }
+    return Math.max(0, Math.round((fim - ini - emOutra) * 10) / 10);
+  }, [ini, fim, pausas]);
+  /** Mudou alguma coisa do que o operador anotou? */
+  const mexeuNoAnotado =
+    mostraAnotado &&
+    (lerLeitura(leituraParaCampo(medicao === "km" ? servico?.km_start : servico?.hourmeter_start)) !==
+      ini ||
+      lerLeitura(leituraParaCampo(medicao === "km" ? servico?.km_end : servico?.hourmeter_end)) !==
+        fim ||
+      (servico?.completion_notes ?? "") !== oQueFoiFeito);
+  /** A conta é pelas horas do horímetro (ou pelo km do hodômetro). */
+  const contaPelaLeitura =
+    (kind === "hora" && medicao === "horimetro") || (kind === "km" && medicao === "km");
 
   /** Só os nomes que já foram usados, sem repetir e sem o que já está digitado. */
   const sugestoes = useMemo(
@@ -291,6 +389,12 @@ export function ServicoDialog({
       setError("Informe o valor — ou marque que o serviço é da própria firma");
       return;
     }
+    if (mostraAnotado) {
+      if (leituraIni.trim() && ini === null) return setError("A leitura inicial não é um número");
+      if (leituraFim.trim() && fim === null) return setError("A leitura final não é um número");
+      if (ini !== null && fim !== null && fim < ini)
+        return setError("A leitura final não pode ser menor que a inicial");
+    }
 
     startTransition(async () => {
       // Quem estava na máquina é quem recebeu a OS: o nome dele vai junto para
@@ -315,6 +419,11 @@ export function ServicoDialog({
         paid,
         assigned_to: assignedTo || null,
         notes,
+        // Só manda quando o escritório mexeu: salvar a OS sem tocar aqui não
+        // pode apagar a leitura que o operador acabou de mandar do celular.
+        anotado: mexeuNoAnotado
+          ? { medicao, inicio: ini, fim, completion_notes: oQueFoiFeito }
+          : undefined,
       };
       const r = servico
         ? await updateMachineServico(servico.id, input)
@@ -531,6 +640,87 @@ export function ServicoDialog({
       />
     </div>
   );
+
+  /**
+   * O QUE O OPERADOR ANOTOU no celular — a leitura de quando começou, a de
+   * quando terminou e o que foi feito. Digitou errado lá, corrige aqui.
+   */
+  const unidadeDaLeitura = medicao === "km" ? "km" : "h";
+  const campoAnotado = mostraAnotado ? (
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
+      <div>
+        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+          O que o operador anotou
+        </p>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Se ele digitou errado no celular, corrija aqui e salve.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="ms_leitura_ini">
+            {medicao === "km" ? "KM inicial" : "Horímetro inicial"}
+          </Label>
+          <Input
+            id="ms_leitura_ini"
+            value={leituraIni}
+            onChange={(e) => setLeituraIni(e.target.value)}
+            placeholder="não anotado"
+            className="h-12 tabular-nums sm:h-10"
+            inputMode="decimal"
+            autoComplete="off"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="ms_leitura_fim">
+            {medicao === "km" ? "KM final" : "Horímetro final"}
+          </Label>
+          <Input
+            id="ms_leitura_fim"
+            value={leituraFim}
+            onChange={(e) => setLeituraFim(e.target.value)}
+            placeholder="não anotado"
+            className="h-12 tabular-nums sm:h-10"
+            inputMode="decimal"
+            autoComplete="off"
+          />
+        </div>
+      </div>
+
+      {pelasLeituras !== null && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+            {medicao === "km" ? "KM rodado" : "Horas trabalhadas"}:{" "}
+            <strong>
+              {formatQty(pelasLeituras)} {unidadeDaLeitura}
+            </strong>
+          </span>
+          {/* A conta é pelas horas (ou km): a quantidade acompanha a correção */}
+          {contaPelaLeitura && pelasLeituras > 0 && Math.abs(qtd - pelasLeituras) > 0.001 && (
+            <button
+              type="button"
+              onClick={() => setQuantity(formatQty(pelasLeituras))}
+              className="text-[11px] font-semibold px-2 py-1 rounded border border-produmar-300 text-produmar-700 dark:border-produmar-700 dark:text-produmar-300 flex-shrink-0"
+            >
+              Usar na conta
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-1.5">
+        <Label htmlFor="ms_feito">O que foi feito</Label>
+        <Textarea
+          id="ms_feito"
+          value={oQueFoiFeito}
+          onChange={(e) => setOQueFoiFeito(upperKeepingCaret(e))}
+          placeholder="o que ele escreveu ao finalizar"
+          rows={2}
+          autoCapitalize="characters"
+        />
+      </div>
+    </div>
+  ) : null;
 
   /** PRA QUEM VAI SER — o motivo de a ficha existir */
   const campoContratante = (
@@ -906,6 +1096,7 @@ export function ServicoDialog({
             {veiculoTravado ?? campoMaquina}
             {campoCobrancaCompacto}
             {campoValor}
+            {campoAnotado}
             {campoContratante}
             {campoData}
 
