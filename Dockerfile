@@ -57,4 +57,12 @@ COPY --from=builder --chown=nextjs:nodejs /app/scripts/puxar-fotos-do-servidor-a
 # volume e então rebaixa para `nextjs`. O site nunca chega a rodar como root.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 EXPOSE 3000
-CMD ["node", "server.js"]
+
+# Cabeçalho de até 64 KB (o padrão do Node é 16 KB). Passando de 16 KB — quase
+# sempre por causa dos cookies que o celular manda junto: o login do Supabase
+# mais os de outros sites do domínio ilnet.com.br —, o Node recusava o pedido
+# com o erro 431 e uma resposta VAZIA, sem uma linha de texto. No celular isso
+# aparece como tela branca, e só para quem tem muito cookie: "algumas pessoas".
+# Vai na linha de comando, e não em NODE_OPTIONS, para uma variável do EasyPanel
+# não desligar sem querer.
+CMD ["node", "--max-http-header-size=65536", "server.js"]
