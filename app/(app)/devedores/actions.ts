@@ -56,8 +56,47 @@ function addMonths(dateStr: string, months: number): string {
   ).padStart(2, "0")}`;
 }
 
+/** Uma linha do cronograma: o número 0 é o sinal de entrada (migration 163). */
+interface ParcelaPlanejada {
+  number: number;
+  due_date: string;
+  amount: number;
+}
+
 /**
- * Gera/recria o cronograma de parcelas de uma dívida parcelada.
+ * O cronograma da dívida, do jeito que deve ficar gravado:
+ *   - o sinal de entrada (se tiver) é a parcela 0, no dia dele;
+ *   - o resto do total vai em N parcelas mensais a partir do 1º vencimento
+ *     (centavos para baixo, a última fecha a conta).
+ * Dívida "de uma vez" sem sinal não tem cronograma: vence tudo no due_date.
+ */
+function cronogramaDaDivida(fields: ReturnType<typeof sanitize>): ParcelaPlanejada[] {
+  const total = loanTotalDue(fields);
+  const sinal = Number(fields.down_payment_amount) > 0 ? Number(fields.down_payment_amount) : 0;
+  const plano: ParcelaPlanejada[] = [];
+  if (sinal > 0 && fields.down_payment_date)
+    plano.push({ number: 0, due_date: fields.down_payment_date, amount: sinal });
+
+  const count = fields.repayment_type === "parcelado" ? fields.installments_count ?? 0 : 0;
+  if (count < 1) return plano;
+
+  const resto = Math.round((total - (plano.length ? sinal : 0)) * 100) / 100;
+  const firstDue = fields.due_date || addMonths(fields.loan_date, 1);
+  const base = Math.floor((resto / count) * 100) / 100;
+  for (let i = 0; i < count; i++) {
+    const isLast = i === count - 1;
+    plano.push({
+      number: i + 1,
+      due_date: addMonths(firstDue, i),
+      // a última parcela absorve o arredondamento
+      amount: isLast ? Math.round((resto - base * (count - 1)) * 100) / 100 : base,
+    });
+  }
+  return plano;
+}
+
+/**
+ * Gera/recria o cronograma de parcelas da dívida.
  *
  * O cronograma é do MÓDULO, não do caixa: aqui nascem só as linhas de
  * `loan_installments` — a parcela, o valor e o vencimento, que é o que a
@@ -66,30 +105,10 @@ function addMonths(dateStr: string, months: number): string {
  * O recebível que as parcelas antigas deixaram no caixa NÃO é tocado — ver a
  * regra no topo do arquivo.
  */
-async function regenerateInstallments(
-  supabase: SupabaseClient,
-  loanId: string,
-  total: number,
-  count: number,
-  firstDueDate: string
-) {
+async function regenerateInstallments(supabase: SupabaseClient, loanId: string, plano: ParcelaPlanejada[]) {
   await supabase.from("loan_installments").delete().eq("loan_id", loanId);
-
-  if (count < 1) return;
-
-  const base = Math.floor((total / count) * 100) / 100;
-  for (let i = 0; i < count; i++) {
-    const isLast = i === count - 1;
-    // última parcela absorve o arredondamento
-    const amount = isLast ? Math.round((total - base * (count - 1)) * 100) / 100 : base;
-
-    await supabase.from("loan_installments").insert({
-      loan_id: loanId,
-      number: i + 1,
-      due_date: addMonths(firstDueDate, i),
-      amount,
-    });
-  }
+  if (plano.length === 0) return;
+  await supabase.from("loan_installments").insert(plano.map((p) => ({ loan_id: loanId, ...p })));
 }
 
 /**
@@ -102,22 +121,22 @@ async function regenerateInstallments(
 async function cronogramaMudou(
   supabase: SupabaseClient,
   loanId: string,
-  total: number,
-  count: number,
-  firstDueDate: string
+  plano: ParcelaPlanejada[]
 ): Promise<boolean> {
   const { data } = await supabase
     .from("loan_installments")
-    .select("amount, due_date")
+    .select("number, amount, due_date")
     .eq("loan_id", loanId)
-    .order("due_date", { ascending: true });
+    .order("number", { ascending: true });
 
-  const atuais = data ?? [];
-  if (atuais.length !== count) return true;
-  if (atuais[0]?.due_date !== firstDueDate) return true;
-
-  const somaAtual = atuais.reduce((s, i) => s + Number(i.amount), 0);
-  return Math.abs(somaAtual - total) >= 0.005;
+  const atuais = (data ?? []) as ParcelaPlanejada[];
+  if (atuais.length !== plano.length) return true;
+  return atuais.some(
+    (a, i) =>
+      a.number !== plano[i].number ||
+      a.due_date !== plano[i].due_date ||
+      Math.abs(Number(a.amount) - plano[i].amount) >= 0.005
+  );
 }
 
 /** Recalcula o status (quitado / em_aberto) com base nos pagamentos. Não mexe em 'cancelado'. */
@@ -175,6 +194,12 @@ export interface LoanInput {
   payment_method?: LoanPaymentMethod | null;
   loan_date: string;
   due_date?: string | null;
+  /**
+   * O sinal de entrada, num dia próprio (163) — como o caução do aluguel.
+   * undefined = a tela não mexeu (a dívida salva como antes).
+   */
+  down_payment_amount?: number | null;
+  down_payment_date?: string | null;
   notes?: string | null;
 }
 
@@ -199,6 +224,8 @@ function loanError(error: { code?: string; message: string }, padrao: string): s
     /borrower_(street|number|complement|district|city|state|zip)/.test(error.message)
   )
     return "Rode a migration 144 no Supabase para guardar o endereço em partes";
+  if ((error.code === "42703" || error.code === "PGRST204") && /down_payment/.test(error.message))
+    return "Rode a migration 163 no Supabase para guardar o sinal de entrada";
   return error.message || padrao;
 }
 
@@ -210,6 +237,18 @@ function validate(input: LoanInput): string | null {
   if (input.repayment_type === "parcelado") {
     if (!input.installments_count || input.installments_count < 1)
       return "Informe o número de parcelas";
+  }
+  const sinal = Number(input.down_payment_amount) || 0;
+  if (sinal > 0) {
+    if (!input.down_payment_date) return "Informe o dia do sinal de entrada";
+    const total = loanTotalDue({
+      principal: input.principal,
+      interest_rate: input.interest_rate ?? null,
+      term_months: input.term_months ?? null,
+      interest_amount: input.interest_amount ?? null,
+    });
+    if (sinal >= total - 0.005)
+      return "O sinal de entrada tem que ser menor que o total da dívida";
   }
   return null;
 }
@@ -244,7 +283,23 @@ function qualificacao(input: LoanInput) {
   return out;
 }
 
+/**
+ * O sinal de entrada (163). Só vai para o banco quando a tela mandou — sem a
+ * migration, a dívida sem sinal continua salvando. Com sinal, "de uma vez"
+ * vira "1 parcela": o sinal num dia e o resto no vencimento escolhido.
+ */
+function sinalDeEntrada(input: LoanInput) {
+  if (input.down_payment_amount === undefined) return {};
+  const valor = Number(input.down_payment_amount) || 0;
+  if (!(valor > 0) || !input.down_payment_date) return { down_payment_amount: null, down_payment_date: null };
+  return { down_payment_amount: Math.round(valor * 100) / 100, down_payment_date: input.down_payment_date };
+}
+
 function sanitize(input: LoanInput) {
+  const sinal = sinalDeEntrada(input);
+  const comSinal = !!sinal.down_payment_amount;
+  const repayment_type: LoanRepaymentType =
+    comSinal && input.repayment_type === "avulso" ? "parcelado" : input.repayment_type;
   return {
     borrower_name: input.borrower_name.trim().toUpperCase(),
     borrower_document: input.borrower_document?.trim() || null,
@@ -263,12 +318,17 @@ function sanitize(input: LoanInput) {
       input.interest_amount != null && !isNaN(Number(input.interest_amount)) && Number(input.interest_amount) > 0
         ? input.interest_amount
         : null,
-    repayment_type: input.repayment_type,
+    repayment_type,
     installments_count:
-      input.repayment_type === "parcelado" ? input.installments_count ?? null : null,
+      input.repayment_type === "parcelado"
+        ? input.installments_count ?? null
+        : repayment_type === "parcelado"
+          ? 1
+          : null,
     payment_method: normPaymentMethod(input.payment_method),
     loan_date: input.loan_date,
     due_date: input.due_date || null,
+    ...sinal,
     notes: input.notes?.trim() ? input.notes.trim().toUpperCase() : null,
   };
 }
@@ -295,17 +355,10 @@ export async function createLoan(input: LoanInput) {
   if (error || !loan)
     return { error: error ? loanError(error, "Erro ao criar a dívida") : "Erro ao criar a dívida" };
 
-  // Parcelado: nasce o cronograma. Nada vai para o caixa — quem lança lá é o
-  // dono, na mão, no dia em que o dinheiro de fato entrar ou sair.
-  if (fields.repayment_type === "parcelado" && fields.installments_count) {
-    await regenerateInstallments(
-      supabase,
-      loan.id,
-      loanTotalDue(fields),
-      fields.installments_count,
-      fields.due_date || addMonths(fields.loan_date, 1)
-    );
-  }
+  // Parcelado (ou com sinal): nasce o cronograma. Nada vai para o caixa —
+  // quem lança lá é o dono, na mão, no dia em que o dinheiro de fato entrar.
+  const plano = cronogramaDaDivida(fields);
+  if (plano.length > 0) await regenerateInstallments(supabase, loan.id, plano);
 
   revalidate();
   return { ok: true, id: loan.id };
@@ -328,14 +381,11 @@ export async function updateLoan(id: string, input: LoanInput) {
   // O lançamento que uma dívida ANTIGA deixou no caixa não é mexido aqui de
   // propósito: o caixa é da mão do dono agora, e a tela corrigindo valor por
   // baixo do dedo é justamente o que ele pediu para acabar.
-  if (fields.repayment_type === "parcelado" && fields.installments_count) {
-    const total = loanTotalDue(fields);
-    const firstDue = fields.due_date || addMonths(fields.loan_date, 1);
+  const plano = cronogramaDaDivida(fields);
+  if (plano.length > 0) {
     // Só refaz o cronograma quando ele REALMENTE mudou — refazer à toa apaga
     // a marca das parcelas já pagas.
-    if (await cronogramaMudou(supabase, id, total, fields.installments_count, firstDue)) {
-      await regenerateInstallments(supabase, id, total, fields.installments_count, firstDue);
-    }
+    if (await cronogramaMudou(supabase, id, plano)) await regenerateInstallments(supabase, id, plano);
   } else {
     // Virou avulso: o cronograma não vale mais. O recebível que as parcelas
     // antigas deixaram no caixa fica onde está — ver a regra no topo.

@@ -12,6 +12,8 @@ import {
   ChevronRight,
   Check,
   FileSignature,
+  Search,
+  UserCheck,
 } from "lucide-react";
 import {
   Dialog,
@@ -40,7 +42,9 @@ import {
   localDateISO,
   mascaraCpfCnpj,
   mascaraTelefone,
+  paraBusca,
 } from "@/lib/utils";
+import type { ClienteCadastrado } from "@/lib/devedor-clientes";
 import { mascaraCep, ORGAOS_RG, separarRg, juntarRg } from "@/components/ui/passo-a-passo";
 import { CampoComSugestoes, valoresUsados } from "@/components/ui/campo-com-sugestoes";
 import { enderecoDoDevedor } from "@/lib/devedor-endereco";
@@ -57,7 +61,12 @@ interface Props {
   loan?: Loan | null;
   /** As dívidas da tela — para mostrar os boletos que acabaram de ser gerados. */
   dividas?: LoanWithDetails[];
+  /** Quem o sistema já conhece — dívidas, aluguéis, compradores, Finanças. */
+  clientes?: ClienteCadastrado[];
 }
+
+/** Quantos clientes a lista mostra de uma vez (o resto aparece buscando). */
+const MAX_CLIENTES_NA_LISTA = 40;
 
 function parseBRL(value: string): number {
   const n = parseFloat(value.replace(/\./g, "").replace(",", "."));
@@ -186,10 +195,18 @@ function partesDoForm(e: Endereco): Partial<Loan> {
 /** Os estados civis do botão — como saem escritos na confissão. */
 const ESTADOS_CIVIS = ["SOLTEIRO(A)", "CASADO(A)", "DIVORCIADO(A)", "VIÚVO(A)", "UNIÃO ESTÁVEL"];
 
-export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
+export function LoanDialog({ open, onClose, loan, dividas = [], clientes = [] }: Props) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [passo, setPasso] = useState<Passo>("devedor");
+
+  /**
+   * Quem deve: um cliente que o sistema já conhece (os dados vêm todos de uma
+   * vez) ou um novo, digitado — pedido do dono.
+   */
+  const [abaCliente, setAbaCliente] = useState<"cadastrado" | "novo">("novo");
+  const [buscaCliente, setBuscaCliente] = useState("");
+  const [escolhido, setEscolhido] = useState<ClienteCadastrado | null>(null);
 
   const [nome, setNome] = useState("");
   const [documento, setDocumento] = useState("");
@@ -217,6 +234,13 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
   const [dueDate, setDueDate] = useState("");
   /** Mexeu no "como vai pagar"? Então a sugestão pelo prazo não mexe mais. */
   const [parcelasNaMao, setParcelasNaMao] = useState(false);
+  /**
+   * O sinal de entrada num dia próprio (migration 163) — como o caução do
+   * aluguel: o cliente escolhe o vencimento das parcelas e dá o sinal noutra data.
+   */
+  const [temSinal, setTemSinal] = useState(false);
+  const [sinalValor, setSinalValor] = useState("");
+  const [sinalData, setSinalData] = useState("");
   /** Boleto, pix, cartão ou dinheiro — em branco enquanto não se escolhe. */
   const [paymentMethod, setPaymentMethod] = useState<LoanPaymentMethod | null>(null);
   /** Forma "Boleto": já cria os boletos no sistema ao salvar (migration 139). */
@@ -268,6 +292,14 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
     setInstallments(loan?.installments_count != null ? String(loan.installments_count) : "");
     setDueDate(loan?.due_date ?? "");
     setParcelasNaMao(!!loan);
+    const sinalSalvo = Number(loan?.down_payment_amount) || 0;
+    setTemSinal(sinalSalvo > 0);
+    setSinalValor(sinalSalvo > 0 ? formatBRLInput(sinalSalvo) : "");
+    setSinalData(loan?.down_payment_date ?? "");
+    // dívida nova com clientes no sistema começa pela lista; editar, pelos dados
+    setAbaCliente(!loan && clientes.length > 0 ? "cadastrado" : "novo");
+    setBuscaCliente("");
+    setEscolhido(null);
     setPaymentMethod(loan?.payment_method ?? null);
     // dívida nova já sai com boleto; editar não cria sem ele pedir
     setCriarBoletos(!loan);
@@ -291,19 +323,82 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
     interest_amount: interestType === "fixed" ? fixedInterest : null,
   });
   const interest = total - principal;
-  const nParcelas = repaymentType === "parcelado" ? parseInt(installments, 10) || 0 : 0;
+  const sinal = temSinal ? parseBRL(sinalValor) : 0;
+  /** Com sinal, "de uma vez" vira o sinal + 1 parcela com o resto (o servidor faz igual). */
+  const nParcelas =
+    repaymentType === "parcelado" ? parseInt(installments, 10) || 0 : sinal > 0 ? 1 : 0;
   const primeiroVencimento = dueDate || somarMeses(loanDate || localDateISO(), 1);
+  /** O que sobra para as parcelas depois do sinal. */
+  const resto = Math.round((total - sinal) * 100) / 100;
 
   /** As parcelas como o servidor vai criar: centavos para baixo, a última fecha a conta. */
   const previa = useMemo(() => {
-    if (nParcelas < 1 || !(total > 0)) return [];
-    const base = Math.floor((total / nParcelas) * 100) / 100;
+    if (nParcelas < 1 || !(resto > 0)) return [];
+    const base = Math.floor((resto / nParcelas) * 100) / 100;
     return Array.from({ length: nParcelas }, (_, i) => ({
       numero: i + 1,
-      valor: i === nParcelas - 1 ? Math.round((total - base * (nParcelas - 1)) * 100) / 100 : base,
+      valor: i === nParcelas - 1 ? Math.round((resto - base * (nParcelas - 1)) * 100) / 100 : base,
       vencimento: somarMeses(primeiroVencimento, i),
     }));
-  }, [nParcelas, total, primeiroVencimento]);
+  }, [nParcelas, resto, primeiroVencimento]);
+
+  /** A lista de clientes já cadastrados, filtrada pelo nome ou pelo CPF/CNPJ. */
+  const clientesFiltrados = useMemo(() => {
+    const termo = paraBusca(buscaCliente).trim();
+    const digitos = buscaCliente.replace(/\D/g, "");
+    const achados = !termo
+      ? clientes
+      : clientes.filter(
+          (c) =>
+            paraBusca(c.nome).includes(termo) ||
+            (digitos.length >= 3 && c.documento.replace(/\D/g, "").includes(digitos))
+        );
+    return achados.slice(0, MAX_CLIENTES_NA_LISTA);
+  }, [clientes, buscaCliente]);
+
+  /** Escolheu da lista: todos os dados do cadastro vêm para a dívida. */
+  function escolherCliente(c: ClienteCadastrado) {
+    setEscolhido(c);
+    setNome(c.nome);
+    setDocumento(mascaraCpfCnpj(c.documento));
+    setTelefone(mascaraTelefone(c.telefone));
+    setNacionalidade(c.nacionalidade || "BRASILEIRO(A)");
+    setEstadoCivil(c.estadoCivil);
+    setProfissao(c.profissao);
+    const r = separarRg(c.rg);
+    setRgNumero(r.numero);
+    setRgOrgao(r.orgao);
+    setEndereco({
+      rua: c.rua,
+      numero: c.numero,
+      complemento: c.complemento,
+      bairro: c.bairro,
+      cidade: c.cidade,
+      uf: c.uf || (c.cidade ? ufDaCidade(c.cidade) : ""),
+      cep: mascaraCep(c.cep),
+    });
+    setRepNome(c.repNome);
+    setRepDoc(mascaraCpfCnpj(c.repDoc));
+    setError(null);
+  }
+
+  /** "Digitar novo" depois de ter escolhido alguém: começa em branco. */
+  function digitarNovo() {
+    setAbaCliente("novo");
+    if (!escolhido) return;
+    setEscolhido(null);
+    setNome("");
+    setDocumento("");
+    setTelefone("");
+    setNacionalidade("BRASILEIRO(A)");
+    setEstadoCivil("");
+    setProfissao("");
+    setRgNumero("");
+    setRgOrgao("");
+    setEndereco(ENDERECO_VAZIO);
+    setRepNome("");
+    setRepDoc("");
+  }
 
   /**
    * O que já foi escrito em cada campo nas outras dívidas — aparece embaixo do
@@ -357,6 +452,8 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
 
   /** O que cada etapa exige antes de seguir. */
   function problemaDaEtapa(p: Passo): string | null {
+    if (p === "devedor" && abaCliente === "cadastrado" && !escolhido)
+      return "Toque no cliente da lista, ou em Digitar novo";
     if (p === "devedor" && !nome.trim()) return "Escreva o nome de quem está devendo";
     if (p === "valor") {
       if (!(principal > 0)) return "Informe o valor devido";
@@ -368,6 +465,11 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
     }
     if (p === "parcelas" && repaymentType === "parcelado" && nParcelas < 1)
       return "Informe em quantas parcelas";
+    if (p === "parcelas" && temSinal) {
+      if (!(sinal > 0)) return "Informe o valor do sinal de entrada";
+      if (!sinalData) return "Informe o dia do sinal de entrada";
+      if (sinal >= total - 0.005) return "O sinal tem que ser menor que o total da dívida";
+    }
     return null;
   }
 
@@ -442,6 +544,10 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
       payment_method: paymentMethod,
       loan_date: loanDate,
       due_date: dueDate || null,
+      // sem sinal numa dívida que nunca teve, não manda nada: salva mesmo
+      // antes da migration 163 rodar
+      down_payment_amount: temSinal ? sinal : loan?.down_payment_amount ? null : undefined,
+      down_payment_date: temSinal ? sinalData : loan?.down_payment_amount ? null : undefined,
       notes: notes || null,
     };
 
@@ -530,6 +636,89 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
           {/* 1. QUEM DEVE */}
           {passo === "devedor" && (
             <>
+              {/* Cliente que o sistema já conhece, ou um novo digitado */}
+              {clientes.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAbaCliente("cadastrado");
+                      setError(null);
+                    }}
+                    className={seletor(abaCliente === "cadastrado")}
+                  >
+                    Cliente já cadastrado
+                  </button>
+                  <button type="button" onClick={digitarNovo} className={seletor(abaCliente === "novo")}>
+                    Digitar novo
+                  </button>
+                </div>
+              )}
+
+              {abaCliente === "cadastrado" && !escolhido && (
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                    <Input
+                      value={buscaCliente}
+                      onChange={(e) => setBuscaCliente(e.target.value)}
+                      placeholder="buscar pelo nome ou CPF"
+                      autoComplete="off"
+                      className="pl-9 h-12 text-base"
+                    />
+                  </div>
+                  <div className="max-h-[45vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+                    {clientesFiltrados.length === 0 ? (
+                      <p className="px-3 py-4 text-sm text-slate-500 dark:text-slate-400">
+                        Ninguém com esse nome. Toque em Digitar novo.
+                      </p>
+                    ) : (
+                      clientesFiltrados.map((c) => (
+                        <button
+                          key={c.chave}
+                          type="button"
+                          onClick={() => escolherCliente(c)}
+                          className="w-full text-left px-3 py-2.5 min-h-[52px] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                        >
+                          <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {c.nome}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {[c.documento && mascaraCpfCnpj(c.documento), c.origens.join(", ")]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  {!buscaCliente && clientes.length > MAX_CLIENTES_NA_LISTA && (
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                      {clientes.length} clientes no sistema — busque pelo nome para achar os outros.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {abaCliente === "cadastrado" && escolhido && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/50 dark:bg-emerald-950/30 px-3 py-2.5">
+                  <UserCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span className="flex-1 min-w-0 text-[12px] text-emerald-800 dark:text-emerald-300">
+                    Dados puxados do cadastro ({escolhido.origens.join(", ")}). Confira e corrija se precisar —
+                    RG, endereço e o resto vêm nas próximas telas.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEscolhido(null)}
+                    className="text-[12px] font-semibold text-produmar-600 dark:text-produmar-400 flex-shrink-0"
+                  >
+                    Trocar
+                  </button>
+                </div>
+              )}
+
+              {(abaCliente === "novo" || escolhido) && (
+              <>
               <div className="space-y-1.5">
                 <Label htmlFor="borrower_name">Nome de quem deve *</Label>
                 <CampoComSugestoes
@@ -568,6 +757,8 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
                   className="h-12 text-base"
                 />
               </div>
+              </>
+              )}
             </>
           )}
 
@@ -1023,8 +1214,77 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
                 )}
               </div>
 
+              {/* O SINAL DE ENTRADA — como o caução do aluguel: um valor num dia
+                  diferente do vencimento das parcelas (migration 163) */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2.5 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={temSinal}
+                    onChange={(e) => {
+                      setTemSinal(e.target.checked);
+                      // o dia do sinal já vem como o de hoje — o caso comum
+                      if (e.target.checked && !sinalData) setSinalData(localDateISO());
+                    }}
+                    className="mt-0.5 w-5 h-5 accent-produmar-600 flex-shrink-0"
+                  />
+                  <span className="text-sm text-slate-700 dark:text-slate-200">
+                    Tem sinal de entrada
+                    <span className="block text-[11px] text-slate-400 dark:text-slate-500">
+                      Um valor pago num dia diferente do vencimento, como o caução do aluguel. O resto vai{" "}
+                      {repaymentType === "parcelado" ? "nas parcelas" : "no vencimento"}.
+                    </span>
+                  </span>
+                </label>
+                {temSinal && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sinal_valor">Valor do sinal</Label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">
+                          R$
+                        </span>
+                        <Input
+                          id="sinal_valor"
+                          inputMode="decimal"
+                          value={sinalValor}
+                          onChange={(e) => setSinalValor(formatBRLInput(e.target.value))}
+                          placeholder="0,00"
+                          className="pl-9 h-12 text-base tabular-nums"
+                          autoComplete="off"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sinal_data">Dia do sinal</Label>
+                      <Input
+                        id="sinal_data"
+                        type="date"
+                        value={sinalData}
+                        onChange={(e) => setSinalData(e.target.value)}
+                        className="h-12"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* a conta pronta antes de pedir os dados do devedor */}
               <Totais principal={principal} interest={interest} total={total} />
+              {sinal > 0 && (
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  Sinal de {formatBRL(sinal)} em {sinalData ? formatDate(sinalData) : "—"} · resto{" "}
+                  {formatBRL(resto)}
+                </p>
+              )}
+              {sinal > 0 && previa.length > 0 && (
+                <div className="flex items-center justify-between px-3 py-2 text-sm tabular-nums rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30">
+                  <span className="text-amber-800 dark:text-amber-300">
+                    Sinal · {sinalData ? formatDate(sinalData) : "—"}
+                  </span>
+                  <span className="font-semibold text-amber-900 dark:text-amber-200">{formatBRL(sinal)}</span>
+                </div>
+              )}
               {previa.length > 0 && (
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                   {previa.length}x de {formatBRL(previa[0].valor)}
@@ -1044,7 +1304,7 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
                   ))}
                 </div>
               )}
-              {repaymentType === "avulso" && total > 0 && (
+              {repaymentType === "avulso" && total > 0 && !(sinal > 0) && (
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   {formatBRL(total)} de uma vez, até {formatDate(primeiroVencimento)}.
                 </p>
@@ -1078,9 +1338,11 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
                   <span className="text-sm text-slate-700 dark:text-slate-200">
                     Gerar os boletos no sistema ao lançar
                     <span className="block text-[11px] text-slate-400 dark:text-slate-500">
-                      {repaymentType === "parcelado" && nParcelas > 0
-                        ? `${nParcelas} boleto(s), um por parcela.`
-                        : "Um boleto com o total, no vencimento."}{" "}
+                      {sinal > 0
+                        ? `${nParcelas + 1} boletos: o do sinal e ${nParcelas === 1 ? "o do resto" : `um por parcela`}.`
+                        : repaymentType === "parcelado" && nParcelas > 0
+                          ? `${nParcelas} boleto(s), um por parcela.`
+                          : "Um boleto com o total, no vencimento."}{" "}
                       No fim você confere e toca em Gerar no banco.
                     </span>
                   </span>
@@ -1134,10 +1396,19 @@ export function LoanDialog({ open, onClose, loan, dividas = [] }: Props) {
                   valor={
                     repaymentType === "parcelado"
                       ? `${nParcelas}x a partir de ${formatDate(primeiroVencimento)}`
-                      : `De uma vez, até ${formatDate(primeiroVencimento)}`
+                      : sinal > 0
+                        ? `Resto (${formatBRL(resto)}) até ${formatDate(primeiroVencimento)}`
+                        : `De uma vez, até ${formatDate(primeiroVencimento)}`
                   }
                   onEditar={() => irPara("parcelas")}
                 />
+                {sinal > 0 && (
+                  <Linha
+                    rotulo="Sinal de entrada"
+                    valor={`${formatBRL(sinal)} em ${sinalData ? formatDate(sinalData) : "—"}`}
+                    onEditar={() => irPara("parcelas")}
+                  />
+                )}
                 <Linha
                   rotulo="Forma"
                   valor={

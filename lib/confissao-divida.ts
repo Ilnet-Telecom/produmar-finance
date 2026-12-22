@@ -133,14 +133,29 @@ function formaDePagamento(d: DividaParaConfissao, saldo: number): string[] {
       }.`
     : "";
   const abertas = d.installments.filter((i) => !i.paid).sort((a, b) => a.number - b.number);
+  // a parcela 0 é o sinal de entrada, num dia próprio (migration 163)
+  const entrada = abertas.find((i) => i.number === 0);
+  const parcelas = abertas.filter((i) => i.number !== 0);
+  const linhas = parcelas.map(
+    (i) => `${i.number}ª parcela: ${formatBRL(Number(i.amount))}, com vencimento em ${formatDate(i.due_date)};`
+  );
 
   if (abertas.length > 1) {
-    const soma = abertas.reduce((s, i) => s + Number(i.amount), 0);
+    const soma = reais(Math.round(abertas.reduce((s, i) => s + Number(i.amount), 0) * 100) / 100);
+    if (entrada) {
+      const resto =
+        parcelas.length === 1
+          ? "mais uma parcela"
+          : `mais ${numeroNoFeminino(parcelas.length)} parcelas mensais e sucessivas`;
+      return [
+        `O(A) DEVEDOR(A) pagará o valor confessado, que soma ${soma}, com um sinal de entrada e ${resto}, com os valores e vencimentos abaixo:${meio}`,
+        `Sinal de entrada: ${formatBRL(Number(entrada.amount))}, com vencimento em ${formatDate(entrada.due_date)};`,
+        ...linhas,
+      ];
+    }
     return [
-      `O(A) DEVEDOR(A) pagará o valor confessado em ${numeroNoFeminino(abertas.length)} parcelas mensais e sucessivas, que somam ${reais(Math.round(soma * 100) / 100)}, com os valores e vencimentos abaixo:${meio}`,
-      ...abertas.map(
-        (i) => `${i.number}ª parcela: ${formatBRL(Number(i.amount))}, com vencimento em ${formatDate(i.due_date)};`
-      ),
+      `O(A) DEVEDOR(A) pagará o valor confessado em ${numeroNoFeminino(abertas.length)} parcelas mensais e sucessivas, que somam ${soma}, com os valores e vencimentos abaixo:${meio}`,
+      ...linhas,
     ];
   }
   const vencimento = abertas[0]?.due_date ?? d.loan.due_date;

@@ -7,7 +7,16 @@ import type {
   LoanAttachment,
   LoanBoleto,
   VehicleDeliveryChecklist,
+  PropertyBuyer,
+  RentalContract,
 } from "@/lib/types";
+import {
+  JuntarClientes,
+  clientesDasDividas,
+  clientesDosAlugueis,
+  clientesDosCompradores,
+  clientesDosContatos,
+} from "@/lib/devedor-clientes";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +31,7 @@ export type LoanWithDetails = Loan & {
 export default async function DevedoresPage() {
   const supabase = createClient();
 
-  const [{ data }, boletosRes, checklistsRes, veiculosRes, contratosRes, compradoresRes] = await Promise.all([
+  const [{ data }, boletosRes, checklistsRes, veiculosRes, contratosRes, compradoresRes, contatosRes] = await Promise.all([
     supabase
       .from("loans")
       .select("*, loan_payments(*), loan_installments(*), loan_attachments(*)")
@@ -41,12 +50,13 @@ export default async function DevedoresPage() {
       .limit(50),
     // Os veículos da frota: a placa e o nome a um toque no checklist
     supabase.from("machines").select("id, name, plate").order("name"),
-    // O RG que a pessoa já deu em outro cadastro (inquilino, fiador, comprador
-    // de imóvel) — o checklist acha pelo CPF quando a dívida não tem RG
-    supabase
-      .from("rental_contracts")
-      .select("tenant_document, tenant_rg, guarantor_document, guarantor_rg"),
-    supabase.from("property_buyers").select("document, rg"),
+    // Os outros cadastros de pessoas (inquilino, fiador, comprador de imóvel):
+    // o RG que a pessoa já deu — o checklist acha pelo CPF quando a dívida não
+    // tem RG — e a lista de "cliente já cadastrado" da dívida nova
+    supabase.from("rental_contracts").select("*"),
+    supabase.from("property_buyers").select("*"),
+    // os clientes de Finanças (só nome, documento e telefone)
+    supabase.from("contacts").select("name, document, phone").eq("is_customer", true),
   ]);
 
   const boletos = boletosRes.error ? [] : ((boletosRes.data as LoanBoleto[]) ?? []);
@@ -67,20 +77,26 @@ export default async function DevedoresPage() {
     const r = (rg ?? "").trim();
     if (d && r && !rgsPorDocumento[d]) rgsPorDocumento[d] = r;
   };
-  type ContratoRg = {
-    tenant_document: string | null;
-    tenant_rg: string | null;
-    guarantor_document: string | null;
-    guarantor_rg: string | null;
-  };
-  if (!contratosRes.error)
-    for (const c of (contratosRes.data as ContratoRg[]) ?? []) {
-      guardarRg(c.tenant_document, c.tenant_rg);
-      guardarRg(c.guarantor_document, c.guarantor_rg);
-    }
-  if (!compradoresRes.error)
-    for (const b of (compradoresRes.data as { document: string | null; rg: string | null }[]) ?? [])
-      guardarRg(b.document, b.rg);
+  const contratos = contratosRes.error ? [] : ((contratosRes.data as RentalContract[]) ?? []);
+  const compradores = compradoresRes.error ? [] : ((compradoresRes.data as PropertyBuyer[]) ?? []);
+  for (const c of contratos) {
+    guardarRg(c.tenant_document, c.tenant_rg);
+    guardarRg(c.guarantor_document, c.guarantor_rg);
+  }
+  for (const b of compradores) guardarRg(b.document, b.rg);
+
+  // "Cliente já cadastrado" na dívida nova: quem já deveu vem primeiro (o
+  // cadastro mais completo), depois compradores, inquilinos e Finanças
+  const juntar = new JuntarClientes();
+  clientesDasDividas(juntar, loans);
+  clientesDosCompradores(juntar, compradores);
+  clientesDosAlugueis(juntar, contratos);
+  if (!contatosRes.error)
+    clientesDosContatos(
+      juntar,
+      (contatosRes.data as { name: string; document: string | null; phone: string | null }[]) ?? []
+    );
+  const clientes = juntar.lista();
 
   return (
     <DevedoresPageClient
@@ -88,6 +104,7 @@ export default async function DevedoresPage() {
       checklists={checklists}
       veiculos={veiculos}
       rgsPorDocumento={rgsPorDocumento}
+      clientes={clientes}
     />
   );
 }

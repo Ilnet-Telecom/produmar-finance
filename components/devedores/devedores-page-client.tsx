@@ -23,6 +23,7 @@ import {
 import { LOAN_PAYMENT_METHOD_LABEL } from "@/lib/types";
 import type { Loan } from "@/lib/types";
 import type { LoanWithDetails } from "@/app/(app)/devedores/page";
+import type { ClienteCadastrado } from "@/lib/devedor-clientes";
 
 interface Props {
   loans: LoanWithDetails[];
@@ -32,6 +33,8 @@ interface Props {
   veiculos?: VeiculoDaFrota[];
   /** CPF/CNPJ (só dígitos) → RG dado em outro cadastro (aluguéis, compradores). */
   rgsPorDocumento?: Record<string, string>;
+  /** Clientes já cadastrados (dívidas, aluguéis, compradores, Finanças). */
+  clientes?: ClienteCadastrado[];
 }
 
 type DisplayStatus = "em_aberto" | "quitado" | "cancelado" | "atrasado";
@@ -101,7 +104,13 @@ const STATUS_BADGE: Record<DisplayStatus, { label: string; variant: "success" | 
   cancelado: { label: "Cancelado", variant: "muted" },
 };
 
-export function DevedoresPageClient({ loans, checklists = [], veiculos = [], rgsPorDocumento = {} }: Props) {
+export function DevedoresPageClient({
+  loans,
+  checklists = [],
+  veiculos = [],
+  rgsPorDocumento = {},
+  clientes = [],
+}: Props) {
   const [, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
@@ -328,6 +337,7 @@ export function DevedoresPageClient({ loans, checklists = [], veiculos = [], rgs
                       )}
                       {loan.repayment_type === "parcelado" && (
                         <span className="text-[10px] text-slate-400">
+                          {Number(loan.down_payment_amount) > 0 && "sinal + "}
                           {loan.installments_count}x
                         </span>
                       )}
@@ -381,7 +391,7 @@ export function DevedoresPageClient({ loans, checklists = [], veiculos = [], rgs
         )}
       </Card>
 
-      <LoanDialog open={dialogOpen} onClose={() => setDialogOpen(false)} loan={editing} dividas={loans} />
+      <LoanDialog open={dialogOpen} onClose={() => setDialogOpen(false)} loan={editing} dividas={loans} clientes={clientes} />
       <LoanCalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
       <ChecklistVeiculoDialog
         open={checklistOpen}

@@ -179,7 +179,9 @@ export function LoanDetailDialog({ open, onClose, loan, onEdit, onDelete }: Prop
             )}
             <span className="font-medium px-2 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {loan.repayment_type === "parcelado"
-                ? `Parcelado em ${loan.installments_count ?? installments.length}x`
+                ? `${Number(loan.down_payment_amount) > 0 ? "Sinal + " : "Parcelado em "}${
+                    loan.installments_count ?? installments.filter((i) => i.number !== 0).length
+                  }x`
                 : "Pagamentos avulsos"}
             </span>
             <span className="text-slate-400 dark:text-slate-500">
@@ -230,7 +232,14 @@ export function LoanDetailDialog({ open, onClose, loan, onEdit, onDelete }: Prop
                   const overdue = !inst.paid && daysUntil(inst.due_date) < 0;
                   return (
                     <div key={inst.id} className="flex items-center gap-3 px-3 py-2">
-                      <span className="text-xs font-medium text-slate-400 w-6">{inst.number}</span>
+                      {/* a parcela 0 é o sinal de entrada (migration 163) */}
+                      {inst.number === 0 ? (
+                        <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 w-6">
+                          Sinal
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400 w-6">{inst.number}</span>
+                      )}
                       <div className="flex-1 min-w-0">
                         <p className="text-sm tabular-nums text-slate-700 dark:text-slate-300">
                           {formatBRL(inst.amount)}

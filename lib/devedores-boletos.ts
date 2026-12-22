@@ -20,6 +20,8 @@ export function tituloDoBoletoDaDivida(
   b: Pick<LoanBoleto, "numero" | "descricao">,
   totalDeParcelas?: number | null
 ): string {
+  // a parcela 0 é o sinal de entrada (migration 163)
+  if (b.numero === 0) return "Entrada (sinal)";
   if (b.numero != null) {
     return totalDeParcelas ? `Parcela ${b.numero} de ${totalDeParcelas}` : `Parcela ${b.numero}`;
   }

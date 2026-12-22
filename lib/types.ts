@@ -575,6 +575,13 @@ export interface Loan {
 
   loan_date: string;
   due_date: string | null;
+  /**
+   * Sinal de entrada num dia próprio (migration 163) — como o caução do
+   * aluguel. É a parcela de número 0; o resto vai nas parcelas a partir do
+   * due_date. Ausente enquanto a migration não roda.
+   */
+  down_payment_amount?: number | null;
+  down_payment_date?: string | null;
 
   status: LoanStatus;
   transaction_id: string | null;            // lançamento de SAÍDA (dinheiro emprestado)
