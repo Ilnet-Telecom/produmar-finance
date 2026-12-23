@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ProvaClient } from "@/components/gincana/prova-client";
+import { BotaoVoltar } from "@/components/gincana/botao-voltar";
 import { estadoDaProva } from "../../../actions";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ export default async function ProvaPage({ params }: { params: { id: string; prov
   const estado = await estadoDaProva(params.provaId);
   if ("error" in estado) {
     return (
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-3xl space-y-3">
+        <BotaoVoltar para="/gincana" rotulo="Voltar para a Gincana" />
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-400">
           {estado.error}
         </p>

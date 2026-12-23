@@ -38,6 +38,7 @@ import {
   montarPlacar,
   useAtualizacao,
 } from "./compartilhado";
+import { BotaoVoltar } from "./botao-voltar";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A GINCANA (migration 165): o placar, as provas e os participantes
@@ -161,6 +162,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
     <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
+          <BotaoVoltar para="/inicio" className="mb-2" />
           <h1 className="text-xl font-medium text-produmar-800 dark:text-slate-100">Gincana</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {provas.length} {provas.length === 1 ? "prova" : "provas"} · {participantes.length}{" "}

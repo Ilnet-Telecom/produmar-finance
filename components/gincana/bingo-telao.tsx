@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { letraDoBingo } from "@/lib/gincana";
 import { estadoDoBingo, type EstadoDoBingo } from "@/app/telao/[token]/actions";
 import { tocarSom } from "./telao-client";
+import { BotaoVoltar } from "./botao-voltar";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // O TELÃO DO BINGO (migration 174)
@@ -117,6 +118,7 @@ export function BingoTelao({
       {/* Topo: o bingo, quantas bolas saíram, o som */}
       <header className="flex items-center justify-between gap-4 px-[3vw] pt-[2.5vh]">
         <div className="flex min-w-0 items-center gap-3">
+          {!telaCheia && <BotaoVoltar para="/gincana" fecharAba escuro />}
           <span className="flex h-[5vh] w-[5vh] min-h-10 min-w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white/15">
             <Dices className="h-[60%] w-[60%]" />
           </span>

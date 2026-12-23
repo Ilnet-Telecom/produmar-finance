@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
-import { ArrowLeft, Pencil, Trash2, Trophy } from "lucide-react";
+import { Pencil, Trash2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +30,7 @@ import type { GincanaParticipante, GincanaPonto } from "@/lib/types";
 import { AvisoDeErro, AvisoSemRede, TIPOS_DE_PROVA, formatarPontos, useAtualizacao } from "./compartilhado";
 import { LeilaoCaixa } from "./leilao-client";
 import { BingoSorteio } from "./bingo-client";
+import { BotaoVoltar } from "./botao-voltar";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UMA PROVA DA GINCANA (migration 165)
@@ -73,12 +73,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   return (
     <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
       <div className="min-w-0">
-        <Link
-          href="/gincana"
-          className="mb-1 inline-flex max-w-full items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
-        >
-          <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">Gincana</span>
-        </Link>
+        <BotaoVoltar para="/gincana" rotulo="Voltar para a Gincana" className="mb-2" />
         <h1 className="flex items-center gap-2 text-xl font-medium text-produmar-800 dark:text-slate-100">
           <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-blue-600" : bingo ? "text-emerald-600" : "text-amber-500")} />
           <span className="truncate">{prova.nome}</span>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Expand, Gavel, Hourglass, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BotaoVoltar } from "./botao-voltar";
 import { formatIlnet, numeroIlnet } from "@/lib/gincana";
 import { estadoDoTelao, type ArremateDoTelao, type EstadoDoTelao } from "@/app/telao/[token]/actions";
 
@@ -179,6 +180,7 @@ export function TelaoClient({
       {/* Topo: o leilão e a moeda */}
       <header className="flex items-center justify-between gap-4 px-[3vw] pt-[2.5vh]">
         <div className="flex min-w-0 items-center gap-3">
+          {!telaCheia && <BotaoVoltar para="/gincana" fecharAba escuro />}
           <span className="flex h-[5vh] w-[5vh] min-h-10 min-w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white/15">
             <Gavel className="h-[60%] w-[60%]" />
           </span>
