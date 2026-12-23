@@ -224,7 +224,7 @@ export function CarteiraClient({
         )}
 
         {/* O item no telão: o participante dá o lance daqui (migration 172) */}
-        {estado.aoVivo && (
+        {estado.aoVivo ? (
           <LanceNoCelular
             key={estado.aoVivo.item.id}
             token={token}
@@ -232,6 +232,16 @@ export function CarteiraClient({
             onAviso={setAviso}
             onFeito={atualizar}
           />
+        ) : (
+          estado.leiloes.length > 0 && (
+            <div className="rounded-3xl border-2 border-dashed border-blue-300 bg-white p-5 text-center dark:border-blue-900 dark:bg-slate-900">
+              <Tv className="mx-auto h-8 w-8 text-blue-600 dark:text-blue-400" />
+              <p className="mt-2 text-base font-semibold text-slate-800 dark:text-slate-100">Lances</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Quando o leiloeiro puser um item no telão, ele aparece aqui e você oferta o seu lance.
+              </p>
+            </div>
+          )
         )}
 
         {/* O que falta pagar */}
