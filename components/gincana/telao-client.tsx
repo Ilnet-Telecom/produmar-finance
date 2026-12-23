@@ -19,47 +19,94 @@ import { estadoDoTelao, type ArremateDoTelao, type EstadoDoTelao } from "@/app/t
 const INTERVALO_MS = 2000;
 const AVISO_MS = 9000;
 
-// OS SONS DO TELÃO — feitos na hora pelo navegador, sem arquivo de áudio.
-// Lance novo: dois toques; arremate: três notas subindo; pagamento: um acorde;
-// bola do bingo: um gongo de três toques.
+// OS SONS DO TELÃO — um carrilhão feito na hora pelo navegador, sem arquivo de
+// áudio. Cada nota é um sino: o tom com os harmônicos de sino, que soam juntos
+// e vão sumindo devagar, com um eco leve de salão.
+//   lance: "dim-dom" de dois sinos · arremate: quatro sinos subindo ·
+//   pagamento: um acorde de sinos · bola do bingo: três sinos de carrilhão.
 export type Som = "lance" | "arremate" | "pago" | "bola";
+
+// nota: frequência (Hz), quando toca (s depois do início), quanto dura soando (s)
 const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
   lance: [
-    { f: 880, t: 0, d: 0.18 },
-    { f: 1320, t: 0.16, d: 0.32 },
+    { f: 784, t: 0, d: 1.6 }, // sol
+    { f: 1047, t: 0.22, d: 2.2 }, // dó
   ],
   arremate: [
-    { f: 523, t: 0, d: 0.22 },
-    { f: 659, t: 0.18, d: 0.22 },
-    { f: 784, t: 0.36, d: 0.22 },
-    { f: 1047, t: 0.54, d: 0.6 },
-  ],
-  bola: [
-    { f: 659, t: 0, d: 0.25 },
-    { f: 988, t: 0.2, d: 0.25 },
-    { f: 1319, t: 0.4, d: 0.7 },
+    { f: 523, t: 0, d: 1.4 }, // dó
+    { f: 659, t: 0.2, d: 1.4 }, // mi
+    { f: 784, t: 0.4, d: 1.6 }, // sol
+    { f: 1047, t: 0.62, d: 2.6 }, // dó
   ],
   pago: [
-    { f: 784, t: 0, d: 0.7 },
-    { f: 988, t: 0, d: 0.7 },
-    { f: 1175, t: 0.12, d: 0.8 },
+    { f: 523, t: 0, d: 2.6 },
+    { f: 659, t: 0.06, d: 2.6 },
+    { f: 784, t: 0.12, d: 2.6 },
+    { f: 1047, t: 0.35, d: 3 },
+  ],
+  bola: [
+    { f: 659, t: 0, d: 1.8 }, // mi
+    { f: 831, t: 0.28, d: 1.8 }, // sol#
+    { f: 988, t: 0.56, d: 2.8 }, // si
   ],
 };
 
+// os harmônicos de um sino: proporção da frequência, volume e quanto dura (fração da nota)
+const SINO = [
+  { r: 1, g: 0.6, d: 1 },
+  { r: 2, g: 0.28, d: 0.7 },
+  { r: 2.76, g: 0.16, d: 0.5 },
+  { r: 4.07, g: 0.08, d: 0.35 },
+  { r: 5.43, g: 0.04, d: 0.25 },
+];
+
+// a saída de som com o eco de salão, montada uma vez por tela
+const saidas = new WeakMap<AudioContext, AudioNode>();
+function saidaDe(ctx: AudioContext): AudioNode {
+  const pronta = saidas.get(ctx);
+  if (pronta) return pronta;
+  const entrada = ctx.createGain();
+  entrada.gain.value = 0.55;
+  const limite = ctx.createDynamicsCompressor();
+  limite.threshold.value = -14;
+  limite.ratio.value = 6;
+  // eco: duas repetições suaves que vão se apagando
+  const eco = ctx.createDelay(1);
+  eco.delayTime.value = 0.19;
+  const volta = ctx.createGain();
+  volta.gain.value = 0.32;
+  const abafa = ctx.createBiquadFilter();
+  abafa.type = "lowpass";
+  abafa.frequency.value = 2600;
+  entrada.connect(limite);
+  entrada.connect(eco);
+  eco.connect(abafa).connect(volta).connect(eco);
+  volta.connect(limite);
+  limite.connect(ctx.destination);
+  saidas.set(ctx, entrada);
+  return entrada;
+}
+
 export function tocarSom(ctx: AudioContext | null, som: Som) {
   if (!ctx) return;
-  const agora = ctx.currentTime + 0.02;
+  const saida = saidaDe(ctx);
+  const agora = ctx.currentTime + 0.03;
   for (const n of NOTAS[som]) {
-    const osc = ctx.createOscillator();
-    const ganho = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.value = n.f;
-    ganho.gain.setValueAtTime(0.0001, agora + n.t);
-    ganho.gain.exponentialRampToValueAtTime(0.5, agora + n.t + 0.02);
-    ganho.gain.exponentialRampToValueAtTime(0.0001, agora + n.t + n.d);
-    osc.connect(ganho).connect(ctx.destination);
-    osc.start(agora + n.t);
-    osc.stop(agora + n.t + n.d + 0.05);
+    for (const h of SINO) {
+      const inicio = agora + n.t;
+      const dura = n.d * h.d;
+      const osc = ctx.createOscillator();
+      const ganho = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = n.f * h.r;
+      // a batida do sino: sobe num instante e some devagar
+      ganho.gain.setValueAtTime(0.0001, inicio);
+      ganho.gain.exponentialRampToValueAtTime(h.g * 0.35, inicio + 0.008);
+      ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + dura);
+      osc.connect(ganho).connect(saida);
+      osc.start(inicio);
+      osc.stop(inicio + dura + 0.05);
+    }
   }
 }
 

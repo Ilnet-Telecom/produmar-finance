@@ -92,11 +92,11 @@ export function BingoTelao({
 
   if (!estado) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-emerald-950 p-10 text-center text-white">
+      <main className="flex min-h-screen items-center justify-center bg-blue-950 p-10 text-center text-white">
         <div>
-          <Dices className="mx-auto h-16 w-16 text-emerald-300" />
+          <Dices className="mx-auto h-16 w-16 text-blue-300" />
           <p className="mt-4 text-3xl font-bold">{erroLink ?? "Abrindo o telão..."}</p>
-          {erroLink && <p className="mt-2 text-lg text-emerald-200">Peça o link do telão a quem sorteia.</p>}
+          {erroLink && <p className="mt-2 text-lg text-blue-200">Peça o link do telão a quem sorteia.</p>}
         </div>
       </main>
     );
@@ -109,7 +109,7 @@ export function BingoTelao({
   const tamanhoBolinha = bolas.length > 60 ? "min(3.6vw,5.2vh)" : bolas.length > 30 ? "min(4.4vw,6.4vh)" : "min(5.5vw,8vh)";
 
   return (
-    <main className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-800 text-white">
+    <main className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 text-white">
       <style>{`
         @keyframes bingo-entra { 0% { opacity: 0; transform: scale(.3) rotate(-200deg) } 70% { transform: scale(1.08) rotate(8deg) } 100% { opacity: 1; transform: scale(1) rotate(0) } }
         @keyframes bingo-pisca { 0%, 100% { box-shadow: 0 0 0 0 rgba(250,204,21,.9) } 50% { box-shadow: 0 0 0 0.8vw rgba(250,204,21,0) } }
@@ -125,7 +125,7 @@ export function BingoTelao({
           <p className="truncate text-[clamp(20px,2.4vw,48px)] font-extrabold tracking-wide">{estado.bingo}</p>
         </div>
         <div className="flex flex-shrink-0 items-center gap-4">
-          <p className="text-[clamp(14px,1.6vw,32px)] font-semibold text-emerald-200 tabular-nums">
+          <p className="text-[clamp(14px,1.6vw,32px)] font-semibold text-blue-200 tabular-nums">
             {bolas.length} de {total} bolas
           </p>
           <button
@@ -163,13 +163,13 @@ export function BingoTelao({
       <section className="flex flex-1 flex-col items-center justify-center px-[3vw] py-[2vh] text-center">
         {daVez ? (
           <>
-            <p className="text-[min(2.4vw,3.8vh)] font-black tracking-[0.3em] text-emerald-200">
+            <p className="text-[min(2.4vw,3.8vh)] font-black tracking-[0.3em] text-blue-200">
               {daVez.ordem === 1 ? "PRIMEIRA BOLA" : `${daVez.ordem}ª BOLA`}
             </p>
             <div
               key={daVez.id}
               style={{ animation: "bingo-entra .9s cubic-bezier(.2,.8,.3,1.1) both" }}
-              className="mt-[2vh] flex aspect-square h-[min(56vh,40vw)] flex-col items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffffff_0%,#fef9c3_35%,#facc15_75%,#ca8a04_100%)] text-emerald-950 shadow-[0_2vh_6vh_rgba(0,0,0,.45)] ring-[1vw] ring-white/30"
+              className="mt-[2vh] flex aspect-square h-[min(56vh,40vw)] flex-col items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffffff_0%,#fef9c3_35%,#facc15_75%,#ca8a04_100%)] text-blue-950 shadow-[0_2vh_6vh_rgba(0,0,0,.45)] ring-[1vw] ring-white/30"
             >
               {letra && <span className="text-[min(7vw,10vh)] font-black leading-none">{letra}</span>}
               <span className="text-[min(20vw,30vh)] font-black tabular-nums leading-none tracking-tight">{daVez.numero}</span>
@@ -177,9 +177,9 @@ export function BingoTelao({
           </>
         ) : (
           <div className="flex flex-col items-center">
-            <Dices className="h-[18vh] w-[18vh] text-emerald-300" />
+            <Dices className="h-[18vh] w-[18vh] text-blue-300" />
             <p className="mt-[3vh] text-[min(5vw,8vh)] font-black">Vai começar o bingo!</p>
-            <p className="mt-[1vh] text-[min(2.4vw,3.8vh)] text-emerald-200">Prepare a sua cartela: números de 1 a {total}.</p>
+            <p className="mt-[1vh] text-[min(2.4vw,3.8vh)] text-blue-200">Prepare a sua cartela: números de 1 a {total}.</p>
           </div>
         )}
       </section>
@@ -187,7 +187,7 @@ export function BingoTelao({
       {/* Embaixo: as bolas que já saíram, na ordem de chamada */}
       {bolas.length > 0 && (
         <footer className="border-t border-white/10 bg-black/25 px-[3vw] py-[2vh]">
-          <p className="mb-[1vh] text-[clamp(12px,1.2vw,24px)] font-bold tracking-[0.25em] text-emerald-300">
+          <p className="mb-[1vh] text-[clamp(12px,1.2vw,24px)] font-bold tracking-[0.25em] text-blue-300">
             NÚMEROS SORTEADOS, NA ORDEM
           </p>
           <ol className="flex flex-wrap gap-[0.6vw]">
@@ -204,7 +204,7 @@ export function BingoTelao({
                   }}
                   className={cn(
                     "flex items-center justify-center rounded-full font-black tabular-nums",
-                    ultima ? "bg-amber-400 text-emerald-950" : "bg-white text-emerald-900"
+                    ultima ? "bg-amber-400 text-blue-950" : "bg-white text-blue-900"
                   )}
                 >
                   {b.numero}
