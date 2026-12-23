@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Gavel, Hourglass, Loader2, QrCode, Users, Wallet, X } from "lucide-react";
+import { Check, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,12 +20,14 @@ import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugue
 import { actionError } from "@/lib/action-result";
 import { cn, formatBRL, parseMoney } from "@/lib/utils";
 import {
+  apagarItem,
   cancelarCobranca,
   cobrarItem,
   receberNoCaixa,
+  salvarItem,
   type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
-import type { GincanaCobranca, GincanaParticipante } from "@/lib/types";
+import type { GincanaCobranca, GincanaItem, GincanaParticipante } from "@/lib/types";
 import { AvisoDeErro, CarteiraDialog } from "./compartilhado";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -47,6 +49,14 @@ function centavos(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** 2617 → "2.617,00", o jeito que o campo de dinheiro escreve. */
+function paraCampo(n: number): string {
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Quem abriu a cobrança já escolheu o participante (tocou no nome) ou o item (tocou em "Arrematar"). */
+type AberturaDaCobranca = { participante: string; item: GincanaItem | null };
+
 export function LeilaoCaixa({
   estado,
   atualizar,
@@ -54,13 +64,22 @@ export function LeilaoCaixa({
   estado: EstadoDaProva;
   atualizar: () => Promise<void>;
 }) {
-  const [cobrar, setCobrar] = useState<string | null>(null); // id do participante já escolhido, ou ""
+  const [cobrar, setCobrar] = useState<AberturaDaCobranca | null>(null);
+  const [itemAberto, setItemAberto] = useState<GincanaItem | "novo" | null>(null);
   const [carteira, setCarteira] = useState<GincanaParticipante | null>(null);
   const [acao, setAcao] = useState<{ id: string; tipo: "receber" | "cancelar" } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { prova, participantes, cobrancas } = estado;
+  const { prova, participantes, cobrancas, itens } = estado;
+
+  /** A cobrança que vale (pendente ou paga) de cada item cadastrado. */
+  const arremateDe = useMemo(() => {
+    const m = new Map<string, GincanaCobranca>();
+    for (const c of cobrancas) if (c.item_id && c.situacao !== "cancelada") m.set(c.item_id, c);
+    return m;
+  }, [cobrancas]);
+  const disponiveis = itens.filter((i) => !arremateDe.has(i.id));
   const valorInicial = Number(prova.valor_inicial ?? 0);
   const nomeDe = useMemo(() => {
     const m = new Map(participantes.map((p) => [p.id, p.nome]));
@@ -102,13 +121,23 @@ export function LeilaoCaixa({
 
   return (
     <div className="space-y-4">
-      <Button
-        onClick={() => setCobrar("")}
-        disabled={participantes.length === 0}
-        className="h-12 w-full bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800 sm:w-auto"
-      >
-        <Gavel className="h-5 w-5" /> Cobrar item arrematado
-      </Button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button
+          onClick={() => setCobrar({ participante: "", item: null })}
+          disabled={participantes.length === 0}
+          className="h-12 w-full bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800 sm:w-auto"
+        >
+          <Gavel className="h-5 w-5" /> Cobrar item arrematado
+        </Button>
+        <Button variant="outline" onClick={() => setItemAberto("novo")} className="h-12 w-full px-5 text-base sm:w-auto">
+          <Plus className="h-5 w-5" /> Cadastrar item
+        </Button>
+      </div>
+      {participantes.length === 0 && (
+        <p className="text-sm text-amber-700 dark:text-amber-400">
+          Para cobrar, inclua os participantes na tela da Gincana.
+        </p>
+      )}
 
       <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
 
@@ -212,6 +241,78 @@ export function LeilaoCaixa({
         </section>
       )}
 
+      {/* Os itens do leilão, com o lance inicial */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-slate-800 dark:text-slate-100">
+            Itens do leilão
+            {itens.length > 0 && (
+              <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">
+                {disponiveis.length} de {itens.length} {disponiveis.length === 1 ? "disponível" : "disponíveis"}
+              </span>
+            )}
+          </h2>
+          <Button variant="outline" className="h-10" onClick={() => setItemAberto("novo")}>
+            <Plus className="h-4 w-4" /> Item
+          </Button>
+        </div>
+        {itens.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+            <Package className="mx-auto h-8 w-8 text-fuchsia-600" />
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              Cadastre o que vai ser arrematado, cada item com o lance inicial. Na hora do leilão é só
+              tocar em “Arrematar”.
+            </p>
+            <Button onClick={() => setItemAberto("novo")} className="mt-3 h-11">
+              <Plus className="h-4 w-4" /> Cadastrar item
+            </Button>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {itens.map((it, i) => {
+              const c = arremateDe.get(it.id);
+              return (
+                <li key={it.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-bold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {i + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setItemAberto(it)}
+                    className="min-w-0 flex-1 text-left"
+                    aria-label={`Corrigir ${it.nome}`}
+                  >
+                    <span className="block break-words font-semibold text-slate-800 dark:text-slate-100">{it.nome}</span>
+                    {!c ? (
+                      <span className="block text-sm tabular-nums text-slate-500 dark:text-slate-400">
+                        Lance inicial {formatBRL(it.lance_inicial)}
+                      </span>
+                    ) : c.situacao === "paga" ? (
+                      <span className="block text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                        Vendido para {nomeDe(c.participante_id)} · {formatBRL(Number(c.valor))}
+                      </span>
+                    ) : (
+                      <span className="block text-sm font-medium text-amber-700 dark:text-amber-400">
+                        {nomeDe(c.participante_id)} arrematou · {formatBRL(Number(c.valor))} · aguardando
+                      </span>
+                    )}
+                  </button>
+                  {!c && (
+                    <Button
+                      onClick={() => setCobrar({ participante: "", item: it })}
+                      disabled={participantes.length === 0}
+                      className="h-11 flex-shrink-0 bg-fuchsia-700 px-3 hover:bg-fuchsia-800"
+                    >
+                      <Gavel className="h-4 w-4" /> Arrematar
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
       {/* As carteiras neste leilão */}
       <section className="space-y-2">
         <h2 className="font-semibold text-slate-800 dark:text-slate-100">Carteiras</h2>
@@ -225,7 +326,7 @@ export function LeilaoCaixa({
               <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
                 <button
                   type="button"
-                  onClick={() => setCobrar(p.id)}
+                  onClick={() => setCobrar({ participante: p.id, item: null })}
                   className="min-w-0 flex-1 text-left"
                   aria-label={`Cobrar item de ${p.nome}`}
                 >
@@ -277,11 +378,22 @@ export function LeilaoCaixa({
 
       <CobrarDialog
         aberto={cobrar !== null}
-        participanteInicial={cobrar ?? ""}
+        participanteInicial={cobrar?.participante ?? ""}
+        itemFixo={cobrar?.item ?? null}
+        disponiveis={disponiveis}
         provaId={prova.id}
         participantes={participantes}
         livreDe={livreDe}
         onClose={() => setCobrar(null)}
+        onFeito={atualizar}
+      />
+      <ItemDialog
+        aberto={itemAberto !== null}
+        item={itemAberto === "novo" ? null : itemAberto}
+        arrematado={itemAberto !== null && itemAberto !== "novo" && arremateDe.has(itemAberto.id)}
+        provaId={prova.id}
+        proximoNumero={itens.length + 1}
+        onClose={() => setItemAberto(null)}
         onFeito={atualizar}
       />
       <CarteiraDialog
@@ -298,13 +410,19 @@ export function LeilaoCaixa({
 // ─────────────────────────────────────────────────────────────────────────────
 // COBRAR ITEM — o item, quem arrematou e o valor, uma pergunta por vez
 // ─────────────────────────────────────────────────────────────────────────────
+// O item sai da lista do leilão (com o lance inicial já no valor) ou, se não
+// estava cadastrado, é escrito na hora ("Outro item").
 
-type CampoCobrar = "participante" | "item" | "valor";
+const OUTRO = "outro";
+
+type CampoCobrar = "itemId" | "item" | "participante" | "valor";
 type DadosCobrar = Record<CampoCobrar, string>;
 
 function CobrarDialog({
   aberto,
   participanteInicial,
+  itemFixo,
+  disponiveis,
   provaId,
   participantes,
   livreDe,
@@ -313,6 +431,9 @@ function CobrarDialog({
 }: {
   aberto: boolean;
   participanteInicial: string;
+  /** Abriu tocando em "Arrematar" num item: ele já vem escolhido. */
+  itemFixo: GincanaItem | null;
+  disponiveis: GincanaItem[];
   provaId: string;
   participantes: GincanaParticipante[];
   livreDe: (p: GincanaParticipante) => number;
@@ -321,27 +442,107 @@ function CobrarDialog({
 }) {
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
-  const [dados, setDados] = useState<DadosCobrar>({ participante: "", item: "", valor: "" });
+  const [dados, setDados] = useState<DadosCobrar>({ itemId: "", item: "", participante: "", valor: "" });
   const [comecouCom, setComecouCom] = useState("");
+  // a lista do momento em que abriu: o item escolhido não some se outro celular atualizar
+  const [lista, setLista] = useState<GincanaItem[]>([]);
 
   useEffect(() => {
     if (!aberto) return;
-    setDados({ participante: participanteInicial, item: "", valor: "" });
+    const temLista = !itemFixo && disponiveis.length > 0;
+    setLista(itemFixo ? [itemFixo] : disponiveis);
+    setDados({
+      itemId: itemFixo ? itemFixo.id : temLista ? "" : OUTRO,
+      item: "",
+      participante: participanteInicial,
+      valor: itemFixo && itemFixo.lance_inicial > 0 ? paraCampo(itemFixo.lance_inicial) : "",
+    });
     setComecouCom(participanteInicial);
     setErro(null);
-  }, [aberto, participanteInicial]);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
 
   const escolhido = participantes.find((p) => p.id === dados.participante) ?? null;
+  const itemEscolhido = dados.itemId && dados.itemId !== OUTRO ? lista.find((i) => i.id === dados.itemId) ?? null : null;
+  const travado = !!itemFixo;
+
+  function mudar(campo: CampoCobrar, v: string) {
+    setDados((d) => {
+      const novo = { ...d, [campo]: v };
+      // trocou o item: o valor começa no lance inicial dele
+      if (campo === "itemId" && v !== d.itemId) {
+        const it = lista.find((i) => i.id === v);
+        novo.valor = it && it.lance_inicial > 0 ? paraCampo(it.lance_inicial) : "";
+      }
+      return novo;
+    });
+  }
 
   const passosDef = useMemo<PassoDef<CampoCobrar>[]>(
     () => [
       {
-        campo: "item",
+        campo: "itemId",
         secao: "Arremate",
         pergunta: "Qual item foi arrematado?",
+        tipo: "especial",
+        obrigatorio: true,
+        quando: () => !travado && lista.length > 0,
+        mostrar: (v) => (v === OUTRO ? "Outro item (fora da lista)" : lista.find((i) => i.id === v)?.nome ?? ""),
+        especial: (valor, mudarV, avancar) => (
+          <div className="space-y-2">
+            {lista.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => {
+                  mudarV(it.id);
+                  setTimeout(avancar, 120);
+                }}
+                className={cn(
+                  "flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors",
+                  valor === it.id
+                    ? "border-fuchsia-600 bg-fuchsia-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                )}
+              >
+                <span className="min-w-0 break-words font-semibold">{it.nome}</span>
+                <span
+                  className={cn(
+                    "flex-shrink-0 text-xs tabular-nums",
+                    valor === it.id ? "text-fuchsia-100" : "text-slate-500 dark:text-slate-400"
+                  )}
+                >
+                  lance inicial {formatBRL(it.lance_inicial)}
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                mudarV(OUTRO);
+                setTimeout(avancar, 120);
+              }}
+              className={cn(
+                "min-h-[48px] w-full rounded-xl border border-dashed px-3 py-2 text-left text-sm font-semibold transition-colors",
+                valor === OUTRO
+                  ? "border-fuchsia-600 bg-fuchsia-600 text-white"
+                  : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              )}
+            >
+              Outro item (fora da lista)
+            </button>
+          </div>
+        ),
+      },
+      {
+        campo: "item",
+        secao: "Arremate",
+        pergunta: "Qual foi o item?",
         tipo: "texto",
         obrigatorio: true,
-        placeholder: "ex: Lote 3 — cesta de chocolate",
+        placeholder: "ex: Cesta de chocolate",
+        quando: (d) => d.itemId === OUTRO,
       },
       {
         campo: "participante",
@@ -350,7 +551,7 @@ function CobrarDialog({
         tipo: "especial",
         obrigatorio: true,
         mostrar: (v) => participantes.find((p) => p.id === v)?.nome ?? "",
-        especial: (valor, mudar, avancar) => (
+        especial: (valor, mudarV, avancar) => (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {participantes.map((p) => {
               const livre = livreDe(p);
@@ -359,7 +560,7 @@ function CobrarDialog({
                   key={p.id}
                   type="button"
                   onClick={() => {
-                    mudar(p.id);
+                    mudarV(p.id);
                     setTimeout(avancar, 120);
                   }}
                   className={cn(
@@ -387,26 +588,34 @@ function CobrarDialog({
         obrigatorio: true,
       },
     ],
-    [participantes, livreDe]
+    [participantes, livreDe, lista, travado]
   );
 
-  // quem abriu tocando num participante já entra com ele escolhido
   const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
   const { passo, passos, idx } = fluxo;
 
   const valor = parseMoney(dados.valor);
   const livre = escolhido ? livreDe(escolhido) : 0;
   const passou = !!escolhido && valor > livre;
+  const minimo = itemEscolhido?.lance_inicial ?? 0;
+  const abaixo = !!itemEscolhido && valor > 0 && valor < minimo;
+  const nomeDoItem = itemEscolhido ? itemEscolhido.nome : dados.item.trim();
 
   function salvar() {
     setErro(null);
-    if (!dados.item.trim() || !escolhido || valor <= 0) {
+    if (!nomeDoItem || !escolhido || valor <= 0) {
       setErro("Preencha o item, quem arrematou e o valor.");
       return;
     }
     startTransition(async () => {
       const falha = actionError(
-        await cobrarItem({ provaId, participanteId: escolhido.id, item: dados.item, valor })
+        await cobrarItem({
+          provaId,
+          participanteId: escolhido.id,
+          itemId: itemEscolhido?.id ?? null,
+          item: nomeDoItem,
+          valor,
+        })
       );
       if (falha) {
         setErro(falha);
@@ -417,15 +626,34 @@ function CobrarDialog({
     });
   }
 
+  const avisoDoValor = (
+    <div className="space-y-1">
+      {itemEscolhido && (
+        <p className={cn("text-sm font-semibold", abaixo ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
+          Lance inicial {formatBRL(minimo)}
+          {abaixo && " — o lance não pode ficar abaixo dele"}
+        </p>
+      )}
+      {escolhido && (
+        <p className={cn("text-sm font-semibold", passou ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
+          {escolhido.nome} pode gastar até {formatBRL(livre)}
+          {passou && " — o lance passou do que ele tem"}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
               <Gavel className="h-4 w-4" />
             </span>
-            {fluxo.naRevisao ? "Conferir a cobrança" : "Cobrar item arrematado"}
+            <span className="min-w-0 truncate">
+              {fluxo.naRevisao ? "Conferir a cobrança" : travado ? `Arrematar: ${itemFixo?.nome}` : "Cobrar item arrematado"}
+            </span>
           </DialogTitle>
         </DialogHeader>
 
@@ -435,38 +663,41 @@ function CobrarDialog({
             idx={idx}
             total={passos.length}
             valor={dados[passo.campo]}
-            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: v }))}
+            onMudar={(v) => mudar(passo.campo, v)}
             onAvancar={fluxo.avancar}
             onVoltar={fluxo.voltar}
             onRevisao={fluxo.irParaRevisao}
             daRevisao={fluxo.daRevisao}
             extra={
-              passo.campo === "valor" && escolhido ? (
-                <p
-                  className={cn(
-                    "text-sm font-semibold",
-                    passou ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300"
-                  )}
-                >
-                  {escolhido.nome} pode gastar até {formatBRL(livre)}
-                  {passou && " — o lance passou do que ele tem"}
+              passo.campo === "valor" ? (
+                avisoDoValor
+              ) : passo.campo === "participante" && travado && itemFixo ? (
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  {itemFixo.nome} · lance inicial {formatBRL(itemFixo.lance_inicial)}
                 </p>
-              ) : passo.campo === "item" && comecouCom && escolhido ? (
+              ) : (passo.campo === "itemId" || passo.campo === "item") && comecouCom && escolhido ? (
                 <p className="text-sm text-slate-600 dark:text-slate-300">Arrematado por {escolhido.nome}</p>
               ) : undefined
             }
           />
         ) : (
           <div className="space-y-4">
+            {travado && itemFixo && (
+              <p className="rounded-xl bg-fuchsia-50 px-3 py-2 text-sm font-semibold text-fuchsia-800 dark:bg-fuchsia-950/30 dark:text-fuchsia-200">
+                Item: {itemFixo.nome}
+              </p>
+            )}
             <RevisaoDosPassos
               passos={passos}
               dados={dados}
               onEditar={fluxo.editar}
               avisoEmBranco="Toque em qualquer item para corrigir."
             />
-            {passou && (
+            {(passou || abaixo) && (
               <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
-                {escolhido?.nome} só pode gastar {formatBRL(livre)}.
+                {abaixo
+                  ? `O lance não pode ficar abaixo do lance inicial de ${formatBRL(minimo)}.`
+                  : `${escolhido?.nome} só pode gastar ${formatBRL(livre)}.`}
               </p>
             )}
             {erro && (
@@ -490,12 +721,184 @@ function CobrarDialog({
               <Button
                 type="button"
                 onClick={salvar}
-                disabled={isPending || fluxo.faltando.length > 0 || passou}
+                disabled={isPending || fluxo.faltando.length > 0 || passou || abaixo}
                 className={cn(FOOTER_SUBMIT, "h-11 bg-fuchsia-700 hover:bg-fuchsia-800 sm:h-10")}
               >
                 {isPending ? "Cobrando..." : `Cobrar ${valor > 0 ? formatBRL(valor) : ""}`}
               </Button>
             </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ITEM DO LEILÃO — o nome e o lance inicial. Cadastrado um, já pede o próximo.
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoItem = "nome" | "lance";
+type DadosItem = Record<CampoItem, string>;
+
+const PASSOS_ITEM: PassoDef<CampoItem>[] = [
+  {
+    campo: "nome",
+    secao: "Item do leilão",
+    pergunta: "O que vai ser arrematado?",
+    tipo: "texto",
+    obrigatorio: true,
+    placeholder: "ex: Cesta de chocolate",
+  },
+  {
+    campo: "lance",
+    secao: "Item do leilão",
+    pergunta: "Qual o lance inicial?",
+    tipo: "dinheiro",
+    obrigatorio: true,
+    dica: "O arremate não pode sair por menos do que isso. Sem lance mínimo? Deixe 0,00.",
+  },
+];
+
+function ItemDialog({
+  aberto,
+  item,
+  arrematado,
+  provaId,
+  proximoNumero,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  /** null = item novo */
+  item: GincanaItem | null;
+  arrematado: boolean;
+  provaId: string;
+  proximoNumero: number;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [dados, setDados] = useState<DadosItem>({ nome: "", lance: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados(item ? { nome: item.nome, lance: paraCampo(item.lance_inicial) } : { nome: "", lance: "" });
+    setErro(null);
+    setAviso(null);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const fluxo = usePassoAPasso(PASSOS_ITEM, dados, aberto, !!item);
+  const { passo, passos, idx } = fluxo;
+
+  function salvar() {
+    setErro(null);
+    const lance = dados.lance.trim() ? parseMoney(dados.lance) : 0;
+    startTransition(async () => {
+      const falha = actionError(
+        await salvarItem({ id: item?.id, provaId, nome: dados.nome, lanceInicial: lance })
+      );
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      await onFeito();
+      if (item) {
+        onClose();
+        return;
+      }
+      // cadastrado: já fica pronto para o próximo
+      setAviso(`Item ${proximoNumero} cadastrado: ${dados.nome.trim()}. Cadastre o próximo ou feche.`);
+      setDados({ nome: "", lance: "" });
+      fluxo.irPara("nome");
+    });
+  }
+
+  function tirar() {
+    if (!item) return;
+    if (!confirm(`Tirar "${item.nome}" do leilão?`)) return;
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await apagarItem(item.id));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+              {item ? <Pencil className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+            </span>
+            {item ? "Corrigir item" : `Cadastrar item ${proximoNumero}`}
+          </DialogTitle>
+        </DialogHeader>
+        {aviso && passo && (
+          <p className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <Check className="mt-0.5 h-4 w-4 flex-shrink-0" /> {aviso}
+          </p>
+        )}
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: v }))}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
+            {arrematado && (
+              <p className="text-sm text-amber-700 dark:text-amber-400">
+                Este item já foi arrematado: mudar o lance inicial não muda a cobrança.
+              </p>
+            )}
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={item ? onClose : fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                {item ? "Fechar" : "Voltar"}
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || fluxo.faltando.length > 0}
+                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
+              >
+                {isPending ? "Salvando..." : item ? "Salvar" : "Cadastrar"}
+              </Button>
+            </DialogFooter>
+            {item && !arrematado && (
+              <button
+                type="button"
+                onClick={tirar}
+                disabled={isPending}
+                className="inline-flex items-center gap-1.5 text-sm text-red-600 underline-offset-2 hover:underline dark:text-red-400"
+              >
+                <Trash2 className="h-4 w-4" /> Tirar este item do leilão
+              </button>
+            )}
           </div>
         )}
       </DialogContent>

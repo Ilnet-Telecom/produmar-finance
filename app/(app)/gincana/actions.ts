@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Gincana,
   GincanaCobranca,
+  GincanaItem,
   GincanaParticipante,
   GincanaPonto,
   GincanaProva,
@@ -43,6 +44,8 @@ export interface EstadoDaProva {
   prova: GincanaProva;
   participantes: GincanaParticipante[];
   cobrancas: GincanaCobranca[];
+  /** Os itens (lotes) do leilão com o lance inicial — vazio na prova com pontos. */
+  itens: GincanaItem[];
   pontos: GincanaPonto[];
 }
 
@@ -57,7 +60,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 e 165 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164, 165 e 166 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -343,25 +346,30 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
   if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Prova não encontrada" }) };
   const gincanaId = prova.gincana_id as string;
 
-  const [gRes, partRes, cRes, ptsRes] = await Promise.all([
+  const leilao = prova.tipo === "leilao";
+  const [gRes, partRes, cRes, itRes, ptsRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, created_at").eq("gincana_id", gincanaId).order("ordem"),
-    prova.tipo === "leilao"
+    leilao
       ? supabase
           .from("gincana_cobrancas")
           .select("*")
           .eq("prova_id", provaId)
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
+    leilao
+      ? supabase.from("gincana_itens").select("*").eq("prova_id", provaId).order("ordem").order("created_at")
+      : Promise.resolve({ data: [], error: null }),
     supabase.from("gincana_pontos").select("id, gincana_id, prova_id, participante_id, pontos").eq("prova_id", provaId),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? ptsRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
     prova: normalizarProva(prova as GincanaProva),
     participantes: (partRes.data as GincanaParticipante[]) ?? [],
     cobrancas: ((cRes.data as GincanaCobranca[]) ?? []).map((c) => ({ ...c, valor: Number(c.valor) })),
+    itens: ((itRes.data as GincanaItem[]) ?? []).map((i) => ({ ...i, lance_inicial: Number(i.lance_inicial) })),
     pontos: ((ptsRes.data as GincanaPonto[]) ?? []).map((p) => ({ ...p, pontos: Number(p.pontos) })),
   };
 }
@@ -378,15 +386,43 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
 export async function cobrarItem(input: {
   provaId: string;
   participanteId: string;
+  /** O item cadastrado no leilão; sem ele vale o nome digitado em `item`. */
+  itemId?: string | null;
   item: string;
   valor: number;
 }): Promise<ComId> {
-  const item = limparNome(input.item, 120);
-  if (!item) return { error: "Escreva qual foi o item arrematado." };
+  let item = limparNome(input.item, 120);
   const valor = centavos(input.valor);
   if (!Number.isFinite(valor) || valor <= 0) return { error: "Informe o valor do arremate." };
 
   const supabase = createClient();
+
+  // item do cadastro: tem de ser deste leilão, estar disponível e o lance não
+  // pode ficar abaixo do lance inicial
+  let itemId: string | null = null;
+  if (input.itemId) {
+    const [itRes, valendoRes] = await Promise.all([
+      supabase.from("gincana_itens").select("id, prova_id, nome, lance_inicial").eq("id", input.itemId).single(),
+      supabase
+        .from("gincana_cobrancas")
+        .select("id", { count: "exact", head: true })
+        .eq("item_id", input.itemId)
+        .neq("situacao", "cancelada"),
+    ]);
+    const erroIt = itRes.error ?? valendoRes.error;
+    if (erroIt || !itRes.data) return { error: erroDaGincana(erroIt ?? { message: "Item não encontrado" }) };
+    if (itRes.data.prova_id !== input.provaId) return { error: "Este item é de outro leilão." };
+    if ((valendoRes.count ?? 0) > 0) return { error: `"${itRes.data.nome}" já foi arrematado.` };
+    const minimo = Number(itRes.data.lance_inicial);
+    if (valor < minimo)
+      return {
+        error: `O lance não pode ficar abaixo do lance inicial de ${minimo.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.`,
+      };
+    itemId = itRes.data.id as string;
+    item = limparNome(itRes.data.nome as string, 120);
+  }
+  if (!item) return { error: "Escreva qual foi o item arrematado." };
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -431,15 +467,96 @@ export async function cobrarItem(input: {
       prova_id: prova.id,
       participante_id: p.id,
       item,
+      ...(itemId ? { item_id: itemId } : {}),
       valor,
       created_by: user.id,
     })
     .select("id")
     .single();
+  if (error?.code === "23505") return { error: `"${item}" já foi arrematado.` };
   if (error || !data) return { error: erroDaGincana(error ?? { message: "Não foi possível cobrar" }) };
 
   revalidar(prova.gincana_id as string);
   return { ok: true, id: data.id };
+}
+
+/**
+ * Cadastra (sem `id`) ou corrige (com `id`) um item do leilão: o nome e o
+ * lance inicial. O novo entra no fim da lista.
+ */
+export async function salvarItem(input: {
+  id?: string;
+  provaId: string;
+  nome: string;
+  lanceInicial: number;
+}): Promise<ComId> {
+  const nome = limparNome(input.nome, 120);
+  if (!nome) return { error: "Escreva o nome do item." };
+  const lance = centavos(input.lanceInicial);
+  if (!Number.isFinite(lance) || lance < 0) return { error: "Informe o lance inicial." };
+  if (lance > 9_999_999_999) return { error: "Lance inicial grande demais." };
+
+  const supabase = createClient();
+  const { data: prova, error: errP } = await supabase
+    .from("gincana_provas")
+    .select("id, gincana_id, tipo")
+    .eq("id", input.provaId)
+    .single();
+  if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Leilão não encontrado" }) };
+  if (prova.tipo !== "leilao") return { error: "Esta prova não é um leilão." };
+
+  if (input.id) {
+    const { data, error } = await supabase
+      .from("gincana_itens")
+      .update({ nome, lance_inicial: lance })
+      .eq("id", input.id)
+      .eq("prova_id", prova.id)
+      .select("id");
+    if (error) return { error: erroDaGincana(error) };
+    if (!data || data.length === 0) return { error: "Item não encontrado." };
+    revalidar(prova.gincana_id as string);
+    return { ok: true, id: input.id };
+  }
+
+  const { data: ultimo, error: errU } = await supabase
+    .from("gincana_itens")
+    .select("ordem")
+    .eq("prova_id", prova.id)
+    .order("ordem", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (errU) return { error: erroDaGincana(errU) };
+
+  const { data, error } = await supabase
+    .from("gincana_itens")
+    .insert({
+      gincana_id: prova.gincana_id,
+      prova_id: prova.id,
+      nome,
+      lance_inicial: lance,
+      ordem: Number(ultimo?.ordem ?? 0) + 1,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return { error: erroDaGincana(error ?? { message: "Não foi possível cadastrar o item" }) };
+  revalidar(prova.gincana_id as string);
+  return { ok: true, id: data.id };
+}
+
+/** Tira um item do leilão — só se ninguém arrematou. */
+export async function apagarItem(id: string): Promise<Simples> {
+  const supabase = createClient();
+  const { count, error: errC } = await supabase
+    .from("gincana_cobrancas")
+    .select("id", { count: "exact", head: true })
+    .eq("item_id", id)
+    .neq("situacao", "cancelada");
+  if (errC) return { error: erroDaGincana(errC) };
+  if ((count ?? 0) > 0) return { error: "Este item já foi arrematado — cancele a cobrança antes de tirar." };
+  const { error } = await supabase.from("gincana_itens").delete().eq("id", id);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
 }
 
 /** Desfaz uma cobrança que ainda não foi paga (lance errado, item trocado). */

@@ -3337,9 +3337,22 @@ export interface GincanaCobranca {
   prova_id: string;
   participante_id: string;
   item: string;
+  /** O item cadastrado no leilão (migration 166); null no item digitado na hora. */
+  item_id?: string | null;
   valor: number;
   situacao: GincanaCobrancaSituacao;
   pago_pelo: "celular" | "caixa" | null;
   pago_em: string | null;
+  created_at: string;
+}
+
+/** Item (lote) do leilão, com o lance inicial (migration 166). */
+export interface GincanaItem {
+  id: string;
+  gincana_id: string;
+  prova_id: string;
+  nome: string;
+  lance_inicial: number;
+  ordem: number;
   created_at: string;
 }
