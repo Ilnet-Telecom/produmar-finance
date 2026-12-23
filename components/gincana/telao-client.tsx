@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Expand, Gavel, Hourglass } from "lucide-react";
+import { CheckCircle2, Expand, Gavel, Hourglass, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatIlnet, numeroIlnet } from "@/lib/gincana";
 import { estadoDoTelao, type ArremateDoTelao, type EstadoDoTelao } from "@/app/telao/[token]/actions";
@@ -17,6 +17,44 @@ import { estadoDoTelao, type ArremateDoTelao, type EstadoDoTelao } from "@/app/t
 
 const INTERVALO_MS = 2000;
 const AVISO_MS = 9000;
+
+// OS SONS DO TELÃO — feitos na hora pelo navegador, sem arquivo de áudio.
+// Lance novo: dois toques; arremate: três notas subindo; pagamento: um acorde.
+type Som = "lance" | "arremate" | "pago";
+const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
+  lance: [
+    { f: 880, t: 0, d: 0.18 },
+    { f: 1320, t: 0.16, d: 0.32 },
+  ],
+  arremate: [
+    { f: 523, t: 0, d: 0.22 },
+    { f: 659, t: 0.18, d: 0.22 },
+    { f: 784, t: 0.36, d: 0.22 },
+    { f: 1047, t: 0.54, d: 0.6 },
+  ],
+  pago: [
+    { f: 784, t: 0, d: 0.7 },
+    { f: 988, t: 0, d: 0.7 },
+    { f: 1175, t: 0.12, d: 0.8 },
+  ],
+};
+
+function tocarSom(ctx: AudioContext | null, som: Som) {
+  if (!ctx) return;
+  const agora = ctx.currentTime + 0.02;
+  for (const n of NOTAS[som]) {
+    const osc = ctx.createOscillator();
+    const ganho = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = n.f;
+    ganho.gain.setValueAtTime(0.0001, agora + n.t);
+    ganho.gain.exponentialRampToValueAtTime(0.5, agora + n.t + 0.02);
+    ganho.gain.exponentialRampToValueAtTime(0.0001, agora + n.t + n.d);
+    osc.connect(ganho).connect(ctx.destination);
+    osc.start(agora + n.t);
+    osc.stop(agora + n.t + n.d + 0.05);
+  }
+}
 
 const ENTRADA = { animation: "telao-entra 0.55s cubic-bezier(.2,.9,.3,1.2)" } as const;
 
@@ -34,6 +72,26 @@ export function TelaoClient({
   const [telaCheia, setTelaCheia] = useState(false);
   const ocupado = useRef(false);
   const jaAbriu = useRef(estado !== null);
+  // o som: o navegador só deixa tocar depois de um toque na tela
+  const audio = useRef<AudioContext | null>(null);
+  const [somLigado, setSomLigado] = useState(false);
+  const ultimoLance = useRef<string | null>("error" in inicial ? null : inicial.lances[0]?.id ?? null);
+  const ultimoArremate = useRef<string | null>("error" in inicial ? null : inicial.arremate?.id ?? null);
+
+  function ligarSom() {
+    try {
+      if (!audio.current) {
+        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audio.current = new Ctx();
+      }
+      audio.current.resume().catch(() => undefined);
+      setSomLigado(true);
+      tocarSom(audio.current, "lance");
+    } catch {
+      setSomLigado(false);
+    }
+  }
+
   const pagosVistos = useRef(new Set(("error" in inicial ? [] : inicial.pagamentos).map((p) => p.id)));
 
   const atualizar = useCallback(async () => {
@@ -49,6 +107,16 @@ export function TelaoClient({
         // pagamento novo: o aviso grande de confirmação
         const novo = r.pagamentos.find((p) => !pagosVistos.current.has(p.id));
         if (jaAbriu.current && novo) setAviso(novo);
+        // o alerta: pagamento, arremate ou lance novo (um som por vez, o mais importante)
+        const lanceNovo = r.lances[0]?.id ?? null;
+        const arremateNovo = r.arremate?.id ?? null;
+        if (jaAbriu.current) {
+          if (novo) tocarSom(audio.current, "pago");
+          else if (arremateNovo && arremateNovo !== ultimoArremate.current) tocarSom(audio.current, "arremate");
+          else if (lanceNovo && lanceNovo !== ultimoLance.current) tocarSom(audio.current, "lance");
+        }
+        ultimoLance.current = lanceNovo;
+        ultimoArremate.current = arremateNovo;
         pagosVistos.current = new Set(r.pagamentos.map((p) => p.id));
         jaAbriu.current = true;
         setEstado(r);
@@ -117,10 +185,29 @@ export function TelaoClient({
             </p>
           )}
           <p className="rounded-full bg-white/15 px-4 py-1.5 text-[clamp(14px,1.4vw,28px)] font-bold tracking-widest">MOEDA ILNET</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (somLigado) {
+                audio.current?.suspend().catch(() => undefined);
+                setSomLigado(false);
+              } else ligarSom();
+            }}
+            className={cn(
+              "flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold",
+              somLigado ? "bg-white/15 hover:bg-white/25" : "animate-pulse bg-amber-400 text-amber-950 hover:bg-amber-300"
+            )}
+          >
+            {somLigado ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            {somLigado ? "Som ligado" : "Ligar o som"}
+          </button>
           {!telaCheia && (
             <button
               type="button"
-              onClick={() => document.documentElement.requestFullscreen?.().catch(() => undefined)}
+              onClick={() => {
+                if (!somLigado) ligarSom();
+                document.documentElement.requestFullscreen?.().catch(() => undefined);
+              }}
               className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold hover:bg-white/25"
             >
               <Expand className="h-4 w-4" /> Tela cheia
@@ -151,8 +238,8 @@ export function TelaoClient({
             <p className="mt-[1vh] flex items-center justify-center gap-[2vw] text-[clamp(36px,8vw,170px)] font-black leading-none text-amber-300">
               <Gavel className="h-[1em] w-[1em]" /> ARREMATADO!
             </p>
-            <p className="mt-[4vh] text-[clamp(28px,5.5vw,120px)] font-extrabold leading-none">{arremate.nome}</p>
-            <p className="mt-[2vh] text-[clamp(28px,6vw,130px)] font-black tabular-nums leading-none">
+            <p className="mt-[3vh] break-words text-[min(9vw,13vh)] font-black leading-[0.95]">{arremate.nome}</p>
+            <p className="mt-[2vh] whitespace-nowrap text-[min(12vw,18vh)] font-black tabular-nums leading-none text-amber-300">
               <span className="mr-[1vw] align-middle text-[0.4em] font-bold text-blue-200">IL$</span>
               {numeroIlnet(arremate.valor)}
             </p>
@@ -162,23 +249,28 @@ export function TelaoClient({
           </div>
         ) : (
           <div className="w-full">
-            <p className="text-[clamp(16px,1.8vw,40px)] font-bold tracking-[0.3em] text-blue-300">EM LEILÃO</p>
-            <p key={item.id} style={ENTRADA} className="mt-[1vh] break-words text-[clamp(36px,6.5vw,150px)] font-black leading-[1.05]">
+            <p key={item.id} style={ENTRADA} className="break-words text-[min(4vw,6vh)] font-black leading-tight">
+              <span className="mr-[1vw] text-[0.6em] font-bold tracking-[0.25em] text-blue-300">EM LEILÃO</span>
               {item.nome}
             </p>
             {maior ? (
-              <div key={maior.id} style={ENTRADA} className="mt-[4vh]">
-                <p className="text-[clamp(16px,2vw,44px)] font-bold tracking-[0.25em] text-blue-200">LANCE ATUAL</p>
-                <p className="text-[clamp(48px,11vw,240px)] font-black tabular-nums leading-none">
-                  <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">IL$</span>
+              // o lance atual em destaque: quem ofertou e quanto, num cartão branco que se lê de longe
+              <div
+                key={maior.id}
+                style={ENTRADA}
+                className="mx-auto mt-[3vh] w-full max-w-[92vw] rounded-[3vw] bg-white px-[3vw] py-[3vh] text-blue-950 shadow-2xl ring-[0.6vw] ring-amber-400"
+              >
+                <p className="text-[min(2.2vw,3.5vh)] font-black tracking-[0.3em] text-blue-700">LANCE ATUAL</p>
+                <p className="mt-[1vh] break-words text-[min(9vw,13vh)] font-black uppercase leading-[0.95]">{maior.nome}</p>
+                <p className="mt-[1.5vh] whitespace-nowrap text-[min(14vw,20vh)] font-black tabular-nums leading-none text-blue-700">
+                  <span className="mr-[1.5vw] align-middle text-[0.35em] font-extrabold text-blue-500">IL$</span>
                   {numeroIlnet(maior.valor)}
                 </p>
-                <p className="mt-[1.5vh] text-[clamp(26px,4.5vw,100px)] font-extrabold leading-none text-amber-300">{maior.nome}</p>
               </div>
             ) : (
               <div className="mt-[4vh]">
                 <p className="text-[clamp(16px,2vw,44px)] font-bold tracking-[0.25em] text-blue-200">LANCE INICIAL</p>
-                <p className="text-[clamp(44px,9vw,200px)] font-black tabular-nums leading-none">
+                <p className="whitespace-nowrap text-[min(12vw,18vh)] font-black tabular-nums leading-none">
                   <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">IL$</span>
                   {numeroIlnet(item.lance_inicial)}
                 </p>
@@ -186,8 +278,8 @@ export function TelaoClient({
               </div>
             )}
             {anteriores.length > 0 && (
-              <ul className="mx-auto mt-[4vh] flex max-w-[80vw] flex-wrap justify-center gap-[1vw]">
-                {anteriores.map((l) => (
+              <ul className="mx-auto mt-[3vh] flex max-w-[80vw] flex-wrap justify-center gap-[1vw]">
+                {anteriores.slice(0, 3).map((l) => (
                   <li
                     key={l.id}
                     className="rounded-2xl bg-white/10 px-[1.5vw] py-[1vh] text-[clamp(14px,1.6vw,34px)] font-semibold text-blue-100 tabular-nums"
