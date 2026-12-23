@@ -3348,6 +3348,17 @@ export interface GincanaCobranca {
   created_at: string;
 }
 
+/** Dinheiro que o leiloeiro adicionou à carteira de um participante do leilão (migration 169). */
+export interface GincanaCredito {
+  id: string;
+  gincana_id: string;
+  prova_id: string;
+  participante_id: string;
+  valor: number;
+  motivo: string | null;
+  created_at: string;
+}
+
 /** Item (lote) do leilão, com o lance inicial (migration 166). */
 export interface GincanaItem {
   id: string;

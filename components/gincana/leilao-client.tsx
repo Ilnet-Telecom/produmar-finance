@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, UserPlus, Users, Wallet, X } from "lucide-react";
+import { Check, Coins, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, UserPlus, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,14 +20,16 @@ import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugue
 import { actionError } from "@/lib/action-result";
 import { cn, formatBRL, parseMoney } from "@/lib/utils";
 import {
+  adicionarDinheiro,
   apagarItem,
   cancelarCobranca,
   cobrarItem,
+  desfazerDinheiro,
   receberNoCaixa,
   salvarItem,
   type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
-import type { GincanaCobranca, GincanaItem, GincanaParticipante } from "@/lib/types";
+import type { GincanaCobranca, GincanaCredito, GincanaItem, GincanaParticipante } from "@/lib/types";
 import { AvisoDeErro, CarteiraDialog } from "./compartilhado";
 import { NovoParticipanteDialog } from "./gincana-client";
 
@@ -73,7 +75,8 @@ export function LeilaoCaixa({
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { prova, participantes, cobrancas, itens } = estado;
+  const { prova, participantes, cobrancas, itens, creditos } = estado;
+  const [dinheiro, setDinheiro] = useState<string | null>(null); // participante já escolhido, ou ""
 
   /** A cobrança que vale (pendente ou paga) de cada item cadastrado. */
   const arremateDe = useMemo(() => {
@@ -93,22 +96,39 @@ export function LeilaoCaixa({
   const recebido = pagas.reduce((s, c) => s + Number(c.valor), 0);
   const aguardando = pendentes.reduce((s, c) => s + Number(c.valor), 0);
 
-  /** O saldo (inicial − pago) e o livre (saldo − cobrado e não pago) de cada um. */
+  /**
+   * O saldo (inicial + dinheiro adicionado − pago) e o livre (saldo − cobrado
+   * e não pago) de cada um.
+   */
   const carteiraDe = useMemo(() => {
     const pago = new Map<string, number>();
     const cobrado = new Map<string, number>();
+    const ganho = new Map<string, number>();
     for (const c of cobrancas) {
       if (c.situacao === "paga") pago.set(c.participante_id, (pago.get(c.participante_id) ?? 0) + Number(c.valor));
       if (c.situacao === "pendente")
         cobrado.set(c.participante_id, (cobrado.get(c.participante_id) ?? 0) + Number(c.valor));
     }
+    for (const c of creditos) ganho.set(c.participante_id, (ganho.get(c.participante_id) ?? 0) + Number(c.valor));
     return (p: GincanaParticipante) => {
-      const saldo = centavos(valorInicial - (pago.get(p.id) ?? 0));
-      return { saldo, livre: centavos(saldo - (cobrado.get(p.id) ?? 0)) };
+      const adicionado = ganho.get(p.id) ?? 0;
+      const saldo = centavos(valorInicial + adicionado - (pago.get(p.id) ?? 0));
+      return { saldo, livre: centavos(saldo - (cobrado.get(p.id) ?? 0)), adicionado };
     };
-  }, [cobrancas, valorInicial]);
+  }, [cobrancas, creditos, valorInicial]);
   const livreDe = (p: GincanaParticipante) => carteiraDe(p).livre;
   const nasCarteiras = participantes.reduce((s, p) => s + carteiraDe(p).saldo, 0);
+  const totalAdicionado = creditos.reduce((s, c) => s + Number(c.valor), 0);
+
+  function desfazer(c: GincanaCredito) {
+    if (!confirm(`Desfazer os ${formatBRL(c.valor)} adicionados para ${nomeDe(c.participante_id)}?`)) return;
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await desfazerDinheiro(c.id));
+      if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
 
   function executar(c: GincanaCobranca, tipo: "receber" | "cancelar") {
     setErro(null);
@@ -133,6 +153,14 @@ export function LeilaoCaixa({
         </Button>
         <Button variant="outline" onClick={() => setItemAberto("novo")} className="h-12 w-full px-5 text-base sm:w-auto">
           <Plus className="h-5 w-5" /> Cadastrar item
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => setDinheiro("")}
+          disabled={participantes.length === 0}
+          className="h-12 w-full border-emerald-300 px-5 text-base text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 sm:w-auto"
+        >
+          <Coins className="h-5 w-5" /> Adicionar dinheiro
         </Button>
       </div>
       {participantes.length === 0 && (
@@ -172,7 +200,9 @@ export function LeilaoCaixa({
           <p className="mt-1 text-2xl font-bold tabular-nums text-slate-800 dark:text-slate-100">
             {formatBRL(nasCarteiras)}
           </p>
-          <p className="text-sm text-slate-500 dark:text-slate-400">somando todo mundo</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {totalAdicionado > 0 ? <>com {formatBRL(totalAdicionado)} adicionados</> : "somando todo mundo"}
+          </p>
         </div>
       </div>
 
@@ -367,6 +397,14 @@ export function LeilaoCaixa({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setDinheiro(p.id)}
+                  aria-label={`Adicionar dinheiro para ${p.nome}`}
+                  className="flex h-11 flex-shrink-0 items-center gap-1 rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+                >
+                  <Plus className="h-4 w-4" /> R$
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCarteira(p)}
                   className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-fuchsia-200 px-3 text-sm font-semibold text-fuchsia-700 hover:bg-fuchsia-50 dark:border-fuchsia-900/50 dark:text-fuchsia-300 dark:hover:bg-fuchsia-950/30"
                 >
@@ -405,6 +443,52 @@ export function LeilaoCaixa({
         )}
       </section>
 
+      {/* O dinheiro que o leiloeiro colocou nas carteiras */}
+      {creditos.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-semibold text-slate-800 dark:text-slate-100">
+            Dinheiro adicionado
+            <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">{formatBRL(totalAdicionado)}</span>
+          </h2>
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {creditos.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">
+                    {nomeDe(c.participante_id)}
+                  </span>
+                  <span className="block text-sm text-slate-500 dark:text-slate-400">
+                    {c.motivo ? <>{c.motivo} · </> : null}
+                    {horaDe(c.created_at)}
+                  </span>
+                </span>
+                <span className="flex-shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  + {formatBRL(Number(c.valor))}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => desfazer(c)}
+                  disabled={isPending}
+                  aria-label={`Desfazer ${formatBRL(Number(c.valor))} de ${nomeDe(c.participante_id)}`}
+                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <DinheiroDialog
+        aberto={dinheiro !== null}
+        participanteInicial={dinheiro ?? ""}
+        provaId={prova.id}
+        participantes={participantes}
+        saldoDe={(p) => carteiraDe(p).saldo}
+        onClose={() => setDinheiro(null)}
+        onFeito={atualizar}
+      />
       <CobrarDialog
         aberto={cobrar !== null}
         participanteInicial={cobrar?.participante ?? ""}
@@ -938,6 +1022,210 @@ function ItemDialog({
                 <Trash2 className="h-4 w-4" /> Tirar este item do leilão
               </button>
             )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ADICIONAR DINHEIRO — o leiloeiro coloca mais dinheiro de brincadeira na
+// carteira de um participante. Entra na hora no celular dele.
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoDinheiro = "participante" | "valor" | "motivo";
+type DadosDinheiro = Record<CampoDinheiro, string>;
+
+function DinheiroDialog({
+  aberto,
+  participanteInicial,
+  provaId,
+  participantes,
+  saldoDe,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  participanteInicial: string;
+  provaId: string;
+  participantes: GincanaParticipante[];
+  saldoDe: (p: GincanaParticipante) => number;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<DadosDinheiro>({ participante: "", valor: "", motivo: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados({ participante: participanteInicial, valor: "", motivo: "" });
+    setErro(null);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const escolhido = participantes.find((p) => p.id === dados.participante) ?? null;
+  const travado = !!participanteInicial;
+
+  const passosDef = useMemo<PassoDef<CampoDinheiro>[]>(
+    () => [
+      {
+        campo: "participante",
+        secao: "Dinheiro",
+        pergunta: "Para quem vai o dinheiro?",
+        tipo: "especial",
+        obrigatorio: true,
+        quando: () => !travado,
+        mostrar: (v) => participantes.find((p) => p.id === v)?.nome ?? "",
+        especial: (valor, mudarV, avancar) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {participantes.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  mudarV(p.id);
+                  setTimeout(avancar, 120);
+                }}
+                className={cn(
+                  "min-h-[52px] rounded-xl border px-3 py-2 text-left transition-colors",
+                  valor === p.id
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                )}
+              >
+                <span className="block truncate font-semibold">{p.nome}</span>
+                <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-emerald-100" : "text-slate-500 dark:text-slate-400")}>
+                  saldo {formatBRL(saldoDe(p))}
+                </span>
+              </button>
+            ))}
+          </div>
+        ),
+      },
+      {
+        campo: "valor",
+        secao: "Dinheiro",
+        pergunta: "Quanto vai entrar na carteira?",
+        tipo: "dinheiro",
+        obrigatorio: true,
+      },
+      {
+        campo: "motivo",
+        secao: "Dinheiro",
+        pergunta: "Por quê? (opcional)",
+        tipo: "texto",
+        maiusculo: true,
+        placeholder: "ex: Prêmio da corrida",
+        dica: "Aparece na carteira do participante. Pode deixar em branco.",
+      },
+    ],
+    [participantes, saldoDe, travado]
+  );
+
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+  const valor = parseMoney(dados.valor);
+
+  function salvar() {
+    setErro(null);
+    if (!escolhido || valor <= 0) {
+      setErro("Escolha o participante e o valor.");
+      return;
+    }
+    startTransition(async () => {
+      const falha = actionError(
+        await adicionarDinheiro({ provaId, participanteId: escolhido.id, valor, motivo: dados.motivo })
+      );
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Coins className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 truncate">
+              {fluxo.naRevisao
+                ? "Conferir"
+                : travado && escolhido
+                  ? `Adicionar dinheiro: ${escolhido.nome}`
+                  : "Adicionar dinheiro"}
+            </span>
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) =>
+              setDados((d) => ({ ...d, [passo.campo]: passo.campo === "motivo" ? v.toLocaleUpperCase("pt-BR") : v }))
+            }
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+            extra={
+              passo.campo === "valor" && escolhido ? (
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                  {escolhido.nome} tem {formatBRL(saldoDe(escolhido))}
+                  {valor > 0 && <> — vai ficar com {formatBRL(saldoDe(escolhido) + valor)}</>}
+                </p>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="space-y-4">
+            {travado && escolhido && (
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                Para: {escolhido.nome}
+              </p>
+            )}
+            <RevisaoDosPassos
+              passos={passos}
+              dados={dados}
+              onEditar={fluxo.editar}
+              avisoEmBranco="Toque em qualquer item para corrigir."
+            />
+            {escolhido && valor > 0 && (
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                A carteira de {escolhido.nome} vai de {formatBRL(saldoDe(escolhido))} para{" "}
+                <b>{formatBRL(saldoDe(escolhido) + valor)}</b>. Aparece na hora no celular dele.
+              </p>
+            )}
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || fluxo.faltando.length > 0}
+                className={cn(FOOTER_SUBMIT, "h-11 bg-emerald-600 hover:bg-emerald-700 sm:h-10")}
+              >
+                {isPending ? "Adicionando..." : `Adicionar ${valor > 0 ? formatBRL(valor) : ""}`}
+              </Button>
+            </DialogFooter>
           </div>
         )}
       </DialogContent>

@@ -30,7 +30,18 @@ export interface LeilaoDaCarteira {
   id: string;
   nome: string;
   valorInicial: number;
+  /** O dinheiro que o leiloeiro adicionou (migration 169). */
+  adicionado: number;
   saldo: number;
+}
+
+/** Dinheiro que o leiloeiro colocou na carteira (migration 169). */
+export interface CreditoDaCarteira {
+  id: string;
+  prova_id: string;
+  valor: number;
+  motivo: string | null;
+  created_at: string;
 }
 
 export interface EstadoDaCarteira {
@@ -38,6 +49,7 @@ export interface EstadoDaCarteira {
   nome: string;
   leiloes: LeilaoDaCarteira[];
   cobrancas: CobrancaDaCarteira[];
+  creditos: CreditoDaCarteira[];
   /** A soma dos pontos do participante em todas as provas. */
   pontos: number;
 }
@@ -69,7 +81,7 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
   if (!p) return { error: "Link de carteira inválido. Peça o seu link ao leiloeiro." };
 
   // participante do leilão: a carteira é só daquele leilão (migration 167)
-  const [gRes, provRes, cRes, ptsRes] = await Promise.all([
+  const [gRes, provRes, cRes, ptsRes, crRes] = await Promise.all([
     admin.from("gincanas").select("nome").eq("id", p.gincana_id).single(),
     p.prova_id
       ? admin.from("gincana_provas").select("id, nome, valor_inicial").eq("id", p.prova_id).eq("tipo", "leilao")
@@ -80,21 +92,29 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
       .eq("participante_id", p.id)
       .order("created_at", { ascending: false }),
     admin.from("gincana_pontos").select("pontos").eq("participante_id", p.id),
+    admin
+      .from("gincana_creditos")
+      .select("id, prova_id, valor, motivo, created_at")
+      .eq("participante_id", p.id)
+      .order("created_at", { ascending: false }),
   ]);
-  if (gRes.error || !gRes.data || provRes.error || cRes.error)
+  if (gRes.error || !gRes.data || provRes.error || cRes.error || crRes.error)
     return { error: "Não foi possível ler a carteira. Tente de novo." };
 
   const cobrancas = ((cRes.data ?? []) as CobrancaDaCarteira[]).map((c) => ({ ...c, valor: Number(c.valor) }));
+  const creditos = ((crRes.data ?? []) as CreditoDaCarteira[]).map((c) => ({ ...c, valor: Number(c.valor) }));
   const leiloes: LeilaoDaCarteira[] = (provRes.data ?? []).map((l) => {
     const valorInicial = Number(l.valor_inicial);
     const pago = cobrancas
       .filter((c) => c.prova_id === l.id && c.situacao === "paga")
       .reduce((s, c) => s + c.valor, 0);
+    const adicionado = creditos.filter((c) => c.prova_id === l.id).reduce((s, c) => s + c.valor, 0);
     return {
       id: l.id as string,
       nome: l.nome as string,
       valorInicial,
-      saldo: Math.round((valorInicial - pago) * 100) / 100,
+      adicionado,
+      saldo: Math.round((valorInicial + adicionado - pago) * 100) / 100,
     };
   });
 
@@ -104,6 +124,7 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
     nome: p.nome,
     leiloes,
     cobrancas,
+    creditos,
     pontos: p.prova_id ? 0 : (ptsRes.data ?? []).reduce((s, x) => s + Number(x.pontos), 0),
   };
 }

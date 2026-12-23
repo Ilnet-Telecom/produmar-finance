@@ -7,6 +7,8 @@ import { cn, formatBRL } from "@/lib/utils";
 import {
   estadoDaCarteira,
   pagarCobranca,
+  type CobrancaDaCarteira,
+  type CreditoDaCarteira,
   type EstadoDaCarteira,
 } from "@/app/carteira/[token]/actions";
 
@@ -24,6 +26,10 @@ function horaDe(iso: string): string {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
+type Movimento =
+  | { tipo: "credito"; quando: string; c: CreditoDaCarteira }
+  | { tipo: "arremate"; quando: string; c: CobrancaDaCarteira };
+
 export function CarteiraClient({
   token,
   inicial,
@@ -39,6 +45,7 @@ export function CarteiraClient({
   const [semRede, setSemRede] = useState(false);
   const ocupado = useRef(false);
   const jaAbriu = useRef(estado !== null);
+  const creditosVistos = useRef(new Set(("error" in inicial ? [] : inicial.creditos).map((c) => c.id)));
 
   const atualizar = useCallback(async () => {
     if (ocupado.current) return;
@@ -51,6 +58,14 @@ export function CarteiraClient({
         if (!jaAbriu.current) setErroLink(r.error);
         else setSemRede(true);
       } else {
+        // dinheiro novo que o leiloeiro colocou: avisa na hora
+        const novos = r.creditos.filter((c) => !creditosVistos.current.has(c.id));
+        if (jaAbriu.current && novos.length > 0) {
+          const soma = novos.reduce((s, c) => s + c.valor, 0);
+          const motivo = novos.length === 1 && novos[0].motivo ? ` (${novos[0].motivo})` : "";
+          setAviso({ tipo: "ok", texto: `Entrou ${formatBRL(soma)} na sua carteira${motivo}!` });
+        }
+        creditosVistos.current = new Set(r.creditos.map((c) => c.id));
         jaAbriu.current = true;
         setEstado(r);
         setErroLink(null);
@@ -112,6 +127,11 @@ export function CarteiraClient({
 
   const pendentes = estado.cobrancas.filter((c) => c.situacao === "pendente");
   const historico = estado.cobrancas.filter((c) => c.situacao !== "pendente");
+  // o dinheiro que entrou e os arremates, do mais novo para o mais antigo
+  const movimentos: Movimento[] = [
+    ...estado.creditos.map((c) => ({ tipo: "credito" as const, quando: c.created_at, c })),
+    ...historico.map((c) => ({ tipo: "arremate" as const, quando: c.pago_em ?? c.created_at, c })),
+  ].sort((a, b) => b.quando.localeCompare(a.quando));
   const leilaoDe = new Map(estado.leiloes.map((l) => [l.id, l]));
   const variosLeiloes = estado.leiloes.length > 1;
   const gastoNo = (provaId: string) =>
@@ -156,6 +176,7 @@ export function CarteiraClient({
                   </p>
                   <p className="mt-3 text-sm text-fuchsia-100">
                     Começou com {formatBRL(l.valorInicial)}
+                    {l.adicionado > 0 && <> · ganhou {formatBRL(l.adicionado)}</>}
                     {gasto > 0 && <> · já gastou {formatBRL(gasto)}</>}
                   </p>
                   <p className="mt-1 text-xs font-bold text-fuchsia-200">DINHEIRO DE BRINCADEIRA · SEM VALOR</p>
@@ -276,13 +297,45 @@ export function CarteiraClient({
           </div>
         )}
 
-        {/* O que já passou */}
-        {historico.length > 0 && (
+        {/* O que já passou: o dinheiro que entrou e os arremates */}
+        {movimentos.length > 0 && (
           <div className="space-y-2">
-            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">Seus arremates</h2>
+            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">Seus movimentos</h2>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
-              {historico.map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              {movimentos.map((m) =>
+                m.tipo === "credito" ? (
+                  <li key={m.c.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">
+                        {m.c.motivo ?? "Dinheiro adicionado"}
+                      </span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">
+                        O leiloeiro colocou às {horaDe(m.c.created_at)}
+                      </span>
+                    </span>
+                    <span className="flex-shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      + {formatBRL(m.c.valor)}
+                    </span>
+                  </li>
+                ) : (
+                  <ArremateDoHistorico key={m.c.id} c={m.c} />
+                )
+              )}
+            </ul>
+          </div>
+        )}
+
+        <p className="pt-2 text-center text-xs text-slate-400 dark:text-slate-500">
+          Dica: no iPhone, toque em Compartilhar → “Adicionar à Tela de Início” para abrir a carteira com um toque.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function ArremateDoHistorico({ c }: { c: CobrancaDaCarteira }) {
+  return (
+                <li className="flex items-center justify-between gap-3 px-4 py-3">
                   <span className="min-w-0">
                     <span
                       className={cn(
@@ -309,15 +362,5 @@ export function CarteiraClient({
                     − {formatBRL(c.valor)}
                   </span>
                 </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <p className="pt-2 text-center text-xs text-slate-400 dark:text-slate-500">
-          Dica: no iPhone, toque em Compartilhar → “Adicionar à Tela de Início” para abrir a carteira com um toque.
-        </p>
-      </div>
-    </main>
   );
 }
