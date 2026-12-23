@@ -119,7 +119,7 @@ function linkDaCarteira(token: string): string {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A CARTEIRA DE UM PARTICIPANTE — o QR e o link para abrir no celular dele.
-// O link vale para a gincana inteira (todos os leilões).
+// O participante é do leilão e a carteira vale só nele (migration 167).
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function CarteiraDialog({
@@ -130,7 +130,7 @@ export function CarteiraDialog({
   onFeito,
 }: {
   participante: GincanaParticipante | null;
-  /** Sem item arrematado nem ponto: dá para tirar da gincana. */
+  /** Sem item arrematado: dá para tirar do leilão. */
   podeTirar: boolean;
   /** Uma linha embaixo do QR (o saldo no leilão, por exemplo). */
   rodape?: string;
@@ -164,9 +164,9 @@ export function CarteiraDialog({
 
   async function compartilhar() {
     if (!participante) return;
-    const texto = `${participante.nome}, esta é a sua carteira da gincana (dinheiro de brincadeira): ${link}`;
+    const texto = `${participante.nome}, esta é a sua carteira do leilão (dinheiro de brincadeira): ${link}`;
     try {
-      if (navigator.share) await navigator.share({ title: "Carteira da gincana", text: texto });
+      if (navigator.share) await navigator.share({ title: "Carteira do leilão", text: texto });
       else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank");
     } catch {
       /* fechou o compartilhar */
@@ -175,7 +175,7 @@ export function CarteiraDialog({
 
   function remover() {
     if (!participante) return;
-    if (!confirm(`Tirar ${participante.nome} da gincana?`)) return;
+    if (!confirm(`Tirar ${participante.nome} do leilão?`)) return;
     startTransition(async () => {
       const falha = actionError(await removerParticipante(participante.id));
       if (falha) {
@@ -197,7 +197,7 @@ export function CarteiraDialog({
           <div className="space-y-3">
             <p className="text-sm text-slate-600 dark:text-slate-300">
               Peça para {participante.nome} apontar a câmera do celular para o QR. A carteira abre sem
-              senha e vale para a gincana inteira — quem tiver este link usa a carteira, então mande só
+              senha e vale para este leilão — quem tiver este link usa a carteira, então mande só
               para ele.
             </p>
             <div className="mx-auto aspect-square w-full max-w-[280px] rounded-2xl bg-white p-3">
@@ -235,7 +235,7 @@ export function CarteiraDialog({
                 disabled={isPending}
                 className="inline-flex items-center gap-1.5 text-sm text-red-600 hover:underline dark:text-red-400"
               >
-                <Trash2 className="h-4 w-4" /> Tirar da gincana
+                <Trash2 className="h-4 w-4" /> Tirar do leilão
               </button>
             )}
           </div>

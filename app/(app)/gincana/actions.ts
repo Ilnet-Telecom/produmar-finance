@@ -14,7 +14,7 @@ import type {
 } from "@/lib/types";
 
 /**
- * GINCANA (migrations 164 e 165).
+ * GINCANA (migrations 164 a 167).
  *
  * A gincana tem participantes (pessoas ou equipes) e várias PROVAS. A prova
  * comum dá pontos; o LEILÃO é a prova com dinheiro de brincadeira: o leiloeiro
@@ -60,7 +60,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164, 165 e 166 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 167 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -124,16 +124,36 @@ export async function aGincana(): Promise<ComId> {
   return { ok: true, id: g.id as string };
 }
 
-/** Mais um participante. Nos leilões, a carteira dele já começa cheia. */
-export async function adicionarParticipante(gincanaId: string, nomeBruto: string): Promise<ComId> {
+/**
+ * Mais um participante. Sem `provaId` é da gincana (pontos e placar); com o
+ * `provaId` de um leilão é só daquele leilão — a brincadeira à parte, com a
+ * carteira já cheia.
+ */
+export async function adicionarParticipante(
+  gincanaId: string,
+  nomeBruto: string,
+  provaId?: string | null
+): Promise<ComId> {
   const nome = limparNome(nomeBruto);
   if (!nome) return { error: "Escreva o nome do participante." };
   const supabase = createClient();
 
-  const { data: ultimo, error: errU } = await supabase
+  if (provaId) {
+    const { data: prova, error: errP } = await supabase
+      .from("gincana_provas")
+      .select("gincana_id, tipo")
+      .eq("id", provaId)
+      .single();
+    if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Leilão não encontrado" }) };
+    if (prova.tipo !== "leilao" || prova.gincana_id !== gincanaId) return { error: "Esta prova não é um leilão." };
+  }
+
+  let ultimoQ = supabase
     .from("gincana_participantes")
     .select("ordem")
-    .eq("gincana_id", gincanaId)
+    .eq("gincana_id", gincanaId);
+  ultimoQ = provaId ? ultimoQ.eq("prova_id", provaId) : ultimoQ.is("prova_id", null);
+  const { data: ultimo, error: errU } = await ultimoQ
     .order("ordem", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -141,9 +161,16 @@ export async function adicionarParticipante(gincanaId: string, nomeBruto: string
 
   const { data, error } = await supabase
     .from("gincana_participantes")
-    .insert({ gincana_id: gincanaId, nome, ordem: Number(ultimo?.ordem ?? 0) + 1 })
+    .insert({
+      gincana_id: gincanaId,
+      nome,
+      ordem: Number(ultimo?.ordem ?? 0) + 1,
+      ...(provaId ? { prova_id: provaId } : {}),
+    })
     .select("id")
     .single();
+  if (error?.code === "23505")
+    return { error: provaId ? "Já tem um participante com esse nome neste leilão" : "Já tem um participante com esse nome nesta gincana" };
   if (error || !data) return { error: erroDaGincana(error ?? { message: "Não foi possível incluir" }) };
 
   revalidar(gincanaId);
@@ -168,7 +195,7 @@ export async function removerParticipante(id: string): Promise<Simples> {
   const erro = cRes.error ?? pRes.error;
   if (erro) return { error: erroDaGincana(erro) };
   if ((cRes.count ?? 0) > 0)
-    return { error: "Este participante já arrematou item no leilão — não dá para tirar da gincana." };
+    return { error: "Este participante já arrematou item no leilão — cancele a cobrança antes de tirar." };
   if ((pRes.count ?? 0) > 0)
     return { error: "Este participante já tem pontos — zere os pontos dele antes de tirar da gincana." };
 
@@ -192,7 +219,7 @@ export async function estadoDaGincana(id: string): Promise<EstadoDaGincana | { e
   const supabase = createClient();
   const [gRes, partRes, provRes, ptsRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", id).single(),
-    supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, created_at").eq("gincana_id", id).order("ordem"),
+    supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("gincana_id", id).is("prova_id", null).order("ordem"),
     supabase.from("gincana_provas").select("*").eq("gincana_id", id).order("ordem").order("created_at"),
     supabase.from("gincana_pontos").select("id, gincana_id, prova_id, participante_id, pontos").eq("gincana_id", id),
   ]);
@@ -292,7 +319,8 @@ export async function salvarPontos(input: {
   const { data: parts, error: errPart } = await supabase
     .from("gincana_participantes")
     .select("id")
-    .eq("gincana_id", prova.gincana_id);
+    .eq("gincana_id", prova.gincana_id)
+    .is("prova_id", null);
   if (errPart) return { error: erroDaGincana(errPart) };
   const daGincana = new Set((parts ?? []).map((p) => p.id as string));
 
@@ -349,7 +377,10 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
   const leilao = prova.tipo === "leilao";
   const [gRes, partRes, cRes, itRes, ptsRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
-    supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, created_at").eq("gincana_id", gincanaId).order("ordem"),
+    // o leilão tem os participantes dele; a prova com pontos, os da gincana
+    leilao
+      ? supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("prova_id", provaId).order("ordem")
+      : supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("gincana_id", gincanaId).is("prova_id", null).order("ordem"),
     leilao
       ? supabase
           .from("gincana_cobrancas")
@@ -430,7 +461,7 @@ export async function cobrarItem(input: {
 
   const [provaRes, partRes, cobRes] = await Promise.all([
     supabase.from("gincana_provas").select("id, gincana_id, tipo, valor_inicial").eq("id", input.provaId).single(),
-    supabase.from("gincana_participantes").select("id, nome, gincana_id").eq("id", input.participanteId).single(),
+    supabase.from("gincana_participantes").select("id, nome, gincana_id, prova_id").eq("id", input.participanteId).single(),
     supabase
       .from("gincana_cobrancas")
       .select("valor, situacao")
@@ -443,7 +474,7 @@ export async function cobrarItem(input: {
   const erro = provaRes.error ?? partRes.error ?? cobRes.error;
   if (erro || !prova || !p) return { error: erroDaGincana(erro ?? { message: "Leilão ou participante não encontrado" }) };
   if (prova.tipo !== "leilao") return { error: "Esta prova não é um leilão." };
-  if (p.gincana_id !== prova.gincana_id) return { error: "Participante de outra gincana." };
+  if (p.prova_id !== prova.id) return { error: `${p.nome} não está neste leilão.` };
 
   // o já pago e o já cobrado (esperando pagamento) saem da carteira
   const comprometido = (cobRes.data ?? []).reduce((s, c) => s + Number(c.valor), 0);

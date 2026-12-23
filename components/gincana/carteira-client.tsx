@@ -103,7 +103,7 @@ export function CarteiraClient({
       <main className="min-h-[100dvh] bg-fuchsia-700 px-5 py-10 text-white">
         <div className="mx-auto max-w-md space-y-3 text-center">
           <Wallet className="mx-auto h-12 w-12 opacity-80" />
-          <h1 className="text-2xl font-bold">Carteira da gincana</h1>
+          <h1 className="text-2xl font-bold">Carteira do leilão</h1>
           <p className="text-base text-fuchsia-50">{erroLink ?? "Carregando..."}</p>
         </div>
       </main>

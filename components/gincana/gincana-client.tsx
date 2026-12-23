@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { ChevronRight, Medal, Plus, QrCode, Trash2, Trophy, UserPlus } from "lucide-react";
+import { Check, ChevronRight, Medal, Plus, Trash2, Trophy, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,13 +25,13 @@ import {
   apagarGincana,
   criarProva,
   estadoDaGincana,
+  removerParticipante,
   type EstadoDaGincana,
 } from "@/app/(app)/gincana/actions";
 import type { GincanaParticipante, GincanaProvaTipo } from "@/lib/types";
 import {
   AvisoDeErro,
   AvisoSemRede,
-  CarteiraDialog,
   TIPOS_DE_PROVA,
   formatarPontos,
   montarPlacar,
@@ -57,7 +57,6 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
   const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaGincana(gincanaId));
   const [novaProva, setNovaProva] = useState(false);
   const [novoParticipante, setNovoParticipante] = useState(false);
-  const [carteira, setCarteira] = useState<GincanaParticipante | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -69,6 +68,16 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
     for (const p of pontos) if (Number(p.pontos) !== 0) s.add(p.prova_id);
     return s;
   }, [pontos]);
+
+  function tirar(p: GincanaParticipante) {
+    if (!confirm(`Tirar ${p.nome} da gincana?`)) return;
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await removerParticipante(p.id));
+      if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
 
   function recomecar() {
     if (
@@ -198,7 +207,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         )}
       </section>
 
-      {/* Os participantes e a carteira de cada um */}
+      {/* Os participantes da gincana (o leilão tem os dele, cadastrados lá dentro) */}
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold text-slate-800 dark:text-slate-100">Participantes</h2>
@@ -207,8 +216,8 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
           </Button>
         </div>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          A carteira no celular serve para pagar o que arrematar nos leilões. Toque em “Carteira” e
-          peça para a pessoa apontar a câmera para o QR.
+          Quem disputa as provas com pontos. O leilão é uma brincadeira à parte: os participantes dele
+          são cadastrados dentro do leilão.
         </p>
         {participantes.length === 0 && (
           <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
@@ -221,10 +230,12 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
               <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
               <button
                 type="button"
-                onClick={() => setCarteira(p)}
-                className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-fuchsia-200 px-3 text-sm font-semibold text-fuchsia-700 hover:bg-fuchsia-50 dark:border-fuchsia-900/50 dark:text-fuchsia-300 dark:hover:bg-fuchsia-950/30"
+                onClick={() => tirar(p)}
+                disabled={isPending}
+                aria-label={`Tirar ${p.nome} da gincana`}
+                className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
               >
-                <QrCode className="h-4 w-4" /> Carteira
+                <Trash2 className="h-4 w-4" />
               </button>
             </li>
           ))}
@@ -249,12 +260,6 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         onClose={() => setNovoParticipante(false)}
         onFeito={atualizar}
       />
-      <CarteiraDialog
-        participante={carteira}
-        podeTirar={!!carteira && !pontos.some((x) => x.participante_id === carteira.id && Number(x.pontos) !== 0)}
-        onClose={() => setCarteira(null)}
-        onFeito={atualizar}
-      />
     </div>
   );
 }
@@ -277,7 +282,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
       { valor: "pontos", label: "Prova com pontos" },
       { valor: "leilao", label: "Leilão com dinheiro de brincadeira" },
     ],
-    dica: "Na prova com pontos você lança quanto cada um fez. No leilão cada um ganha uma carteira no celular para pagar o que arrematar.",
+    dica: "Na prova com pontos você lança quanto cada um fez. O leilão é uma brincadeira à parte: tem os participantes dele, cada um com uma carteira no celular.",
   },
   {
     campo: "nome",
@@ -414,7 +419,8 @@ function NovaProvaDialog({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// INCLUIR PARTICIPANTE — só o nome; nos leilões a carteira já começa cheia
+// INCLUIR PARTICIPANTE — só o nome. Com `provaId` é participante só daquele
+// leilão (a carteira já começa cheia). Incluído um, já pede o próximo.
 // ─────────────────────────────────────────────────────────────────────────────
 
 type CampoNovo = "nome";
@@ -429,25 +435,30 @@ const PASSOS_NOVO: PassoDef<CampoNovo>[] = [
   },
 ];
 
-function NovoParticipanteDialog({
+export function NovoParticipanteDialog({
   aberto,
   gincanaId,
+  provaId,
   onClose,
   onFeito,
 }: {
   aberto: boolean;
   gincanaId: string;
+  /** O leilão: o participante é só dele. */
+  provaId?: string;
   onClose: () => void;
   onFeito: () => Promise<void>;
 }) {
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [dados, setDados] = useState<Record<CampoNovo, string>>({ nome: "" });
 
   useEffect(() => {
     if (!aberto) return;
     setDados({ nome: "" });
     setErro(null);
+    setAviso(null);
   }, [aberto]);
 
   const fluxo = usePassoAPasso(PASSOS_NOVO, dados, aberto, false);
@@ -456,13 +467,16 @@ function NovoParticipanteDialog({
   function salvar() {
     setErro(null);
     startTransition(async () => {
-      const falha = actionError(await adicionarParticipante(gincanaId, dados.nome));
+      const falha = actionError(await adicionarParticipante(gincanaId, dados.nome, provaId ?? null));
       if (falha) {
         setErro(falha);
         return;
       }
-      onClose();
       await onFeito();
+      // incluído: já fica pronto para o próximo
+      setAviso(`${dados.nome.trim()} incluído. Inclua o próximo ou feche.`);
+      setDados({ nome: "" });
+      fluxo.irPara("nome");
     });
   }
 
@@ -474,9 +488,14 @@ function NovoParticipanteDialog({
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
               <UserPlus className="h-4 w-4" />
             </span>
-            Incluir participante
+            {provaId ? "Incluir no leilão" : "Incluir participante"}
           </DialogTitle>
         </DialogHeader>
+        {aviso && passo && (
+          <p className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <Check className="mt-0.5 h-4 w-4 flex-shrink-0" /> {aviso}
+          </p>
+        )}
         {passo ? (
           <PerguntaDoPasso
             passo={passo}
@@ -488,7 +507,7 @@ function NovoParticipanteDialog({
             onVoltar={fluxo.voltar}
             onRevisao={fluxo.irParaRevisao}
             daRevisao={fluxo.daRevisao}
-            rodape="Nos leilões, a carteira dele já começa com o valor do leilão."
+            rodape={provaId ? "A carteira dele já começa com o valor do leilão." : undefined}
           />
         ) : (
           <div className="space-y-4">

@@ -3302,6 +3302,8 @@ export interface GincanaParticipante {
   nome: string;
   token: string;
   ordem: number;
+  /** O leilão de quem participa só dele (migration 167); null = participante da gincana. */
+  prova_id?: string | null;
   created_at: string;
 }
 

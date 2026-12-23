@@ -50,7 +50,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
 
   function apagar() {
-    const oQueSome = leilao ? "os pontos e o caixa deste leilão (os pagamentos voltam para as carteiras)" : "os pontos dela";
+    const oQueSome = leilao ? "os participantes, os itens e o caixa deste leilão" : "os pontos dela";
     if (!confirm(`Apagar a prova "${prova.nome}"? Somem ${oQueSome}. Não tem volta.`)) return;
     startTransition(async () => {
       const falha = actionError(await apagarProva(prova.id));
@@ -87,12 +87,15 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
 
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
 
-      <PontosDaProva
-        participantes={participantes}
-        pontos={pontos}
-        leilao={leilao}
-        onLancar={() => setLancar(true)}
-      />
+      {/* o leilão é à parte da gincana: não entra no placar */}
+      {!leilao && (
+        <PontosDaProva
+          participantes={participantes}
+          pontos={pontos}
+          leilao={leilao}
+          onLancar={() => setLancar(true)}
+        />
+      )}
 
       <div className="pt-4">
         <button

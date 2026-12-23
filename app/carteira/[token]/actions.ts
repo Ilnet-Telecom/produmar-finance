@@ -3,14 +3,14 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * A CARTEIRA DO PARTICIPANTE DA GINCANA (migrations 164 e 165) — sem login.
+ * A CARTEIRA DO PARTICIPANTE DO LEILÃO (migrations 164 a 167) — sem login.
  *
  * Quem abre é o celular do participante, pelo link pessoal. A chave do link
  * (token) é conferida no banco a cada chamada: sem ela certa não se vê nem se
  * paga nada, e uma carteira nunca enxerga a de outro participante.
  *
- * O link vale para a gincana inteira. Cada LEILÃO da gincana tem o seu saldo:
- * o valor inicial do leilão menos o que o participante já pagou nele.
+ * O participante é cadastrado dentro do leilão e a carteira é daquele leilão:
+ * o saldo é o valor inicial do leilão menos o que ele já pagou nele.
  */
 
 const TOKEN = /^[0-9a-f]{32}$/;
@@ -42,7 +42,7 @@ export interface EstadoDaCarteira {
   pontos: number;
 }
 
-type Participante = { id: string; nome: string; gincana_id: string };
+type Participante = { id: string; nome: string; gincana_id: string; prova_id: string | null };
 
 async function participanteDoLink(
   admin: ReturnType<typeof createAdminClient>,
@@ -51,7 +51,7 @@ async function participanteDoLink(
   if (!TOKEN.test(token)) return null;
   const { data } = await admin
     .from("gincana_participantes")
-    .select("id, nome, gincana_id")
+    .select("id, nome, gincana_id, prova_id")
     .eq("token", token)
     .maybeSingle();
   return (data as Participante | null) ?? null;
@@ -68,15 +68,12 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
   const p = await participanteDoLink(admin, token);
   if (!p) return { error: "Link de carteira inválido. Peça o seu link ao leiloeiro." };
 
+  // participante do leilão: a carteira é só daquele leilão (migration 167)
   const [gRes, provRes, cRes, ptsRes] = await Promise.all([
     admin.from("gincanas").select("nome").eq("id", p.gincana_id).single(),
-    admin
-      .from("gincana_provas")
-      .select("id, nome, valor_inicial")
-      .eq("gincana_id", p.gincana_id)
-      .eq("tipo", "leilao")
-      .order("ordem")
-      .order("created_at"),
+    p.prova_id
+      ? admin.from("gincana_provas").select("id, nome, valor_inicial").eq("id", p.prova_id).eq("tipo", "leilao")
+      : Promise.resolve({ data: [] as { id: string; nome: string; valor_inicial: number }[], error: null }),
     admin
       .from("gincana_cobrancas")
       .select("id, prova_id, item, valor, situacao, pago_pelo, pago_em, created_at")
@@ -102,11 +99,12 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
   });
 
   return {
-    gincana: gRes.data.nome as string,
+    // no topo da carteira: o nome do leilão (ou da gincana, para quem é dela)
+    gincana: leiloes[0]?.nome ?? (gRes.data.nome as string),
     nome: p.nome,
     leiloes,
     cobrancas,
-    pontos: (ptsRes.data ?? []).reduce((s, x) => s + Number(x.pontos), 0),
+    pontos: p.prova_id ? 0 : (ptsRes.data ?? []).reduce((s, x) => s + Number(x.pontos), 0),
   };
 }
 

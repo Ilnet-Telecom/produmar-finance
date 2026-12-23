@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, Users, Wallet, X } from "lucide-react";
+import { Check, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, UserPlus, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,6 +29,7 @@ import {
 } from "@/app/(app)/gincana/actions";
 import type { GincanaCobranca, GincanaItem, GincanaParticipante } from "@/lib/types";
 import { AvisoDeErro, CarteiraDialog } from "./compartilhado";
+import { NovoParticipanteDialog } from "./gincana-client";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // O CAIXA DO LEILOEIRO — a prova de leilão da gincana (migrations 164 e 165)
@@ -67,6 +68,7 @@ export function LeilaoCaixa({
   const [cobrar, setCobrar] = useState<AberturaDaCobranca | null>(null);
   const [itemAberto, setItemAberto] = useState<GincanaItem | "novo" | null>(null);
   const [carteira, setCarteira] = useState<GincanaParticipante | null>(null);
+  const [incluir, setIncluir] = useState(false);
   const [acao, setAcao] = useState<{ id: string; tipo: "receber" | "cancelar" } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -135,7 +137,7 @@ export function LeilaoCaixa({
       </div>
       {participantes.length === 0 && (
         <p className="text-sm text-amber-700 dark:text-amber-400">
-          Para cobrar, inclua os participantes na tela da Gincana.
+          Para cobrar, inclua antes os participantes do leilão (mais embaixo, em “Participantes do leilão”).
         </p>
       )}
 
@@ -313,13 +315,40 @@ export function LeilaoCaixa({
         )}
       </section>
 
-      {/* As carteiras neste leilão */}
+      {/* Os participantes do leilão — cadastrados aqui, à parte da gincana */}
       <section className="space-y-2">
-        <h2 className="font-semibold text-slate-800 dark:text-slate-100">Carteiras</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-slate-800 dark:text-slate-100">
+            Participantes do leilão
+            {participantes.length > 0 && (
+              <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">{participantes.length}</span>
+            )}
+          </h2>
+          <Button variant="outline" className="h-10" onClick={() => setIncluir(true)}>
+            <UserPlus className="h-4 w-4" /> Incluir
+          </Button>
+        </div>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Toque no nome para cobrar um item dele. “QR” abre a carteira para ele apontar a câmera do celular.
+          O leilão é uma brincadeira à parte da gincana: quem participa é cadastrado aqui. Toque no nome
+          para cobrar um item dele; “QR” abre a carteira para ele apontar a câmera do celular.
         </p>
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+        {participantes.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Ninguém no leilão ainda. Cada participante ganha {formatBRL(valorInicial)} de brincadeira na
+              carteira do celular.
+            </p>
+            <Button onClick={() => setIncluir(true)} className="mt-3 h-11">
+              <UserPlus className="h-4 w-4" /> Incluir participante
+            </Button>
+          </div>
+        )}
+        <ul
+          className={cn(
+            "divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900",
+            participantes.length === 0 && "hidden"
+          )}
+        >
           {participantes.map((p) => {
             const { saldo, livre } = carteiraDe(p);
             return (
@@ -396,9 +425,16 @@ export function LeilaoCaixa({
         onClose={() => setItemAberto(null)}
         onFeito={atualizar}
       />
+      <NovoParticipanteDialog
+        aberto={incluir}
+        gincanaId={prova.gincana_id}
+        provaId={prova.id}
+        onClose={() => setIncluir(false)}
+        onFeito={atualizar}
+      />
       <CarteiraDialog
         participante={carteira}
-        podeTirar={false}
+        podeTirar={!!carteira && !cobrancas.some((c) => c.participante_id === carteira.id && c.situacao !== "cancelada")}
         rodape={carteira ? `Saldo neste leilão: ${formatBRL(carteiraDe(carteira).saldo)}` : undefined}
         onClose={() => setCarteira(null)}
         onFeito={atualizar}
