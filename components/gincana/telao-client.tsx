@@ -19,94 +19,151 @@ import { estadoDoTelao, type ArremateDoTelao, type EstadoDoTelao } from "@/app/t
 const INTERVALO_MS = 2000;
 const AVISO_MS = 9000;
 
-// OS SONS DO TELÃO — um carrilhão feito na hora pelo navegador, sem arquivo de
-// áudio. Cada nota é um sino: o tom com os harmônicos de sino, que soam juntos
-// e vão sumindo devagar, com um eco leve de salão.
-//   lance: "dim-dom" de dois sinos · arremate: quatro sinos subindo ·
-//   pagamento: um acorde de sinos · bola do bingo: três sinos de carrilhão.
+// OS SONS DO TELÃO — som de impacto, de programa de auditório, feito na hora
+// pelo navegador (sem arquivo de áudio):
+//   bola do bingo: rufar de tambor que cresce + BUM grave + acorde de metais;
+//   lance: BUM + acorde curto de metais;
+//   arremate: rufar + BUM + fanfarra de três acordes subindo;
+//   pagamento: BUM + acorde maior longo com brilho de pratos.
 export type Som = "lance" | "arremate" | "pago" | "bola";
 
-// nota: frequência (Hz), quando toca (s depois do início), quanto dura soando (s)
-const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
-  lance: [
-    { f: 784, t: 0, d: 1.6 }, // sol
-    { f: 1047, t: 0.22, d: 2.2 }, // dó
-  ],
-  arremate: [
-    { f: 523, t: 0, d: 1.4 }, // dó
-    { f: 659, t: 0.2, d: 1.4 }, // mi
-    { f: 784, t: 0.4, d: 1.6 }, // sol
-    { f: 1047, t: 0.62, d: 2.6 }, // dó
-  ],
-  pago: [
-    { f: 523, t: 0, d: 2.6 },
-    { f: 659, t: 0.06, d: 2.6 },
-    { f: 784, t: 0.12, d: 2.6 },
-    { f: 1047, t: 0.35, d: 3 },
-  ],
-  bola: [
-    { f: 659, t: 0, d: 1.8 }, // mi
-    { f: 831, t: 0.28, d: 1.8 }, // sol#
-    { f: 988, t: 0.56, d: 2.8 }, // si
-  ],
-};
-
-// os harmônicos de um sino: proporção da frequência, volume e quanto dura (fração da nota)
-const SINO = [
-  { r: 1, g: 0.6, d: 1 },
-  { r: 2, g: 0.28, d: 0.7 },
-  { r: 2.76, g: 0.16, d: 0.5 },
-  { r: 4.07, g: 0.08, d: 0.35 },
-  { r: 5.43, g: 0.04, d: 0.25 },
-];
-
-// a saída de som com o eco de salão, montada uma vez por tela
+// a saída: tudo passa por um limitador, para o BUM não estourar a caixa de som
 const saidas = new WeakMap<AudioContext, AudioNode>();
 function saidaDe(ctx: AudioContext): AudioNode {
   const pronta = saidas.get(ctx);
   if (pronta) return pronta;
   const entrada = ctx.createGain();
-  entrada.gain.value = 0.55;
+  entrada.gain.value = 0.9;
   const limite = ctx.createDynamicsCompressor();
-  limite.threshold.value = -14;
-  limite.ratio.value = 6;
-  // eco: duas repetições suaves que vão se apagando
-  const eco = ctx.createDelay(1);
-  eco.delayTime.value = 0.19;
-  const volta = ctx.createGain();
-  volta.gain.value = 0.32;
-  const abafa = ctx.createBiquadFilter();
-  abafa.type = "lowpass";
-  abafa.frequency.value = 2600;
-  entrada.connect(limite);
-  entrada.connect(eco);
-  eco.connect(abafa).connect(volta).connect(eco);
-  volta.connect(limite);
-  limite.connect(ctx.destination);
+  limite.threshold.value = -10;
+  limite.knee.value = 6;
+  limite.ratio.value = 12;
+  limite.attack.value = 0.003;
+  limite.release.value = 0.25;
+  entrada.connect(limite).connect(ctx.destination);
   saidas.set(ctx, entrada);
   return entrada;
 }
 
+// ruído branco (tambor e prato), feito uma vez por tela
+const ruidos = new WeakMap<AudioContext, AudioBuffer>();
+function ruidoDe(ctx: AudioContext): AudioBuffer {
+  const pronto = ruidos.get(ctx);
+  if (pronto) return pronto;
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  ruidos.set(ctx, buf);
+  return buf;
+}
+
+/** O BUM: bumbo grave que cai de tom, com o estalo do ataque. */
+function bum(ctx: AudioContext, saida: AudioNode, t: number, forca = 1) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(170, t);
+  osc.frequency.exponentialRampToValueAtTime(42, t + 0.4);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(1.1 * forca, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  osc.connect(g).connect(saida);
+  osc.start(t);
+  osc.stop(t + 1);
+  ruido(ctx, saida, t, 0.06, "highpass", 1800, 0.5 * forca);
+}
+
+/** Um golpe de ruído filtrado: caixa do tambor ou prato. */
+function ruido(
+  ctx: AudioContext,
+  saida: AudioNode,
+  t: number,
+  dura: number,
+  tipo: BiquadFilterType,
+  freq: number,
+  volume: number
+) {
+  const src = ctx.createBufferSource();
+  src.buffer = ruidoDe(ctx);
+  const filtro = ctx.createBiquadFilter();
+  filtro.type = tipo;
+  filtro.frequency.value = freq;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(volume, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dura);
+  src.connect(filtro).connect(g).connect(saida);
+  src.start(t, Math.random());
+  src.stop(t + dura + 0.05);
+}
+
+/** Rufar de tambor que acelera e cresce até o BUM. */
+function rufar(ctx: AudioContext, saida: AudioNode, t: number, dura: number) {
+  let x = 0;
+  while (x < dura) {
+    const p = x / dura;
+    ruido(ctx, saida, t + x, 0.07, "bandpass", 1500 + p * 1500, 0.12 + p * 0.45);
+    x += 0.075 - p * 0.05;
+  }
+}
+
+/** Acorde de metais: serras desafinadas de leve, com o brilho abrindo e fechando. */
+function metais(ctx: AudioContext, saida: AudioNode, t: number, freqs: number[], dura: number, volume = 0.22) {
+  const filtro = ctx.createBiquadFilter();
+  filtro.type = "lowpass";
+  filtro.Q.value = 2;
+  filtro.frequency.setValueAtTime(600, t);
+  filtro.frequency.exponentialRampToValueAtTime(5200, t + 0.05);
+  filtro.frequency.exponentialRampToValueAtTime(1400, t + dura);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(volume, t + 0.025);
+  g.gain.setValueAtTime(volume * 0.8, t + dura * 0.5);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dura);
+  filtro.connect(g).connect(saida);
+  for (const f of freqs) {
+    for (const desafina of [-7, 0, 7]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.value = f;
+      osc.detune.value = desafina;
+      osc.connect(filtro);
+      osc.start(t);
+      osc.stop(t + dura + 0.05);
+    }
+  }
+}
+
+// os acordes (Hz): dó maior, fá maior, sol maior, dó maior agudo
+const DO = [261.6, 329.6, 392, 523.3];
+const FA = [349.2, 440, 523.3, 698.5];
+const SOL = [392, 493.9, 587.3, 784];
+const DO_ALTO = [523.3, 659.3, 784, 1046.5];
+
 export function tocarSom(ctx: AudioContext | null, som: Som) {
   if (!ctx) return;
   const saida = saidaDe(ctx);
-  const agora = ctx.currentTime + 0.03;
-  for (const n of NOTAS[som]) {
-    for (const h of SINO) {
-      const inicio = agora + n.t;
-      const dura = n.d * h.d;
-      const osc = ctx.createOscillator();
-      const ganho = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = n.f * h.r;
-      // a batida do sino: sobe num instante e some devagar
-      ganho.gain.setValueAtTime(0.0001, inicio);
-      ganho.gain.exponentialRampToValueAtTime(h.g * 0.35, inicio + 0.008);
-      ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + dura);
-      osc.connect(ganho).connect(saida);
-      osc.start(inicio);
-      osc.stop(inicio + dura + 0.05);
-    }
+  const t = ctx.currentTime + 0.04;
+  if (som === "bola") {
+    rufar(ctx, saida, t, 0.7);
+    bum(ctx, saida, t + 0.72, 1);
+    ruido(ctx, saida, t + 0.72, 1.4, "highpass", 6000, 0.25);
+    metais(ctx, saida, t + 0.72, DO_ALTO, 1.1);
+  } else if (som === "lance") {
+    bum(ctx, saida, t, 0.9);
+    metais(ctx, saida, t, SOL, 0.45, 0.2);
+  } else if (som === "arremate") {
+    rufar(ctx, saida, t, 0.6);
+    bum(ctx, saida, t + 0.62, 1);
+    metais(ctx, saida, t + 0.62, DO, 0.28);
+    metais(ctx, saida, t + 0.92, FA, 0.28);
+    bum(ctx, saida, t + 1.22, 1);
+    ruido(ctx, saida, t + 1.22, 1.6, "highpass", 6000, 0.3);
+    metais(ctx, saida, t + 1.22, DO_ALTO, 1.4);
+  } else {
+    bum(ctx, saida, t, 1);
+    ruido(ctx, saida, t, 1.8, "highpass", 7000, 0.3);
+    metais(ctx, saida, t, DO_ALTO, 1.6, 0.2);
   }
 }
 
