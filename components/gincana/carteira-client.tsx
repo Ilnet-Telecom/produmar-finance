@@ -173,7 +173,7 @@ export function CarteiraClient({
                       variosLeiloes ? "text-[34px]" : "text-[44px]"
                     )}
                   >
-                    <span className="mr-2 align-middle text-[0.45em] font-bold tracking-normal text-blue-200">ILNET</span>
+                    <span className="mr-2 align-middle text-[0.45em] font-bold tracking-normal text-blue-200">IL$</span>
                     {numeroIlnet(l.saldo)}
                   </p>
                   <p className="mt-3 text-sm text-blue-100">

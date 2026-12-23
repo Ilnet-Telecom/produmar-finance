@@ -153,7 +153,7 @@ export function TelaoClient({
             </p>
             <p className="mt-[4vh] text-[clamp(28px,5.5vw,120px)] font-extrabold leading-none">{arremate.nome}</p>
             <p className="mt-[2vh] text-[clamp(28px,6vw,130px)] font-black tabular-nums leading-none">
-              <span className="mr-[1vw] align-middle text-[0.4em] font-bold text-blue-200">ILNET</span>
+              <span className="mr-[1vw] align-middle text-[0.4em] font-bold text-blue-200">IL$</span>
               {numeroIlnet(arremate.valor)}
             </p>
             <p className="mt-[4vh] flex items-center justify-center gap-3 text-[clamp(18px,2.2vw,46px)] font-semibold text-blue-200">
@@ -170,7 +170,7 @@ export function TelaoClient({
               <div key={maior.id} style={ENTRADA} className="mt-[4vh]">
                 <p className="text-[clamp(16px,2vw,44px)] font-bold tracking-[0.25em] text-blue-200">LANCE ATUAL</p>
                 <p className="text-[clamp(48px,11vw,240px)] font-black tabular-nums leading-none">
-                  <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">ILNET</span>
+                  <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">IL$</span>
                   {numeroIlnet(maior.valor)}
                 </p>
                 <p className="mt-[1.5vh] text-[clamp(26px,4.5vw,100px)] font-extrabold leading-none text-amber-300">{maior.nome}</p>
@@ -179,7 +179,7 @@ export function TelaoClient({
               <div className="mt-[4vh]">
                 <p className="text-[clamp(16px,2vw,44px)] font-bold tracking-[0.25em] text-blue-200">LANCE INICIAL</p>
                 <p className="text-[clamp(44px,9vw,200px)] font-black tabular-nums leading-none">
-                  <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">ILNET</span>
+                  <span className="mr-[1vw] align-middle text-[0.35em] font-bold text-blue-200">IL$</span>
                   {numeroIlnet(item.lance_inicial)}
                 </p>
                 <p className="mt-[2vh] text-[clamp(18px,2.2vw,46px)] text-blue-200">Quem dá o primeiro lance?</p>

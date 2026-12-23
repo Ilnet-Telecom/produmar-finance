@@ -602,7 +602,7 @@ export function LeilaoCaixa({
                   aria-label={`Adicionar dinheiro para ${p.nome}`}
                   className="flex h-11 flex-shrink-0 items-center gap-1 rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                 >
-                  <Plus className="h-4 w-4" /> ILNET
+                  <Plus className="h-4 w-4" /> IL$
                 </button>
                 <button
                   type="button"
@@ -927,7 +927,7 @@ function CobrarDialog({
         secao: "Arremate",
         pergunta: "Por quanto arrematou?",
         tipo: "dinheiro",
-    mostrar: (v) => `ILNET ${v}`,
+    mostrar: (v) => `IL$ ${v}`,
         obrigatorio: true,
       },
     ],
@@ -1100,7 +1100,7 @@ const PASSOS_ITEM: PassoDef<CampoItem>[] = [
     secao: "Item do leilão",
     pergunta: "Qual o lance inicial?",
     tipo: "dinheiro",
-    mostrar: (v) => `ILNET ${v}`,
+    mostrar: (v) => `IL$ ${v}`,
     obrigatorio: true,
     dica: "O arremate não pode sair por menos do que isso. Sem lance mínimo? Deixe 0,00.",
   },
@@ -1333,7 +1333,7 @@ function DinheiroDialog({
         secao: "Dinheiro",
         pergunta: "Quanto vai entrar na carteira?",
         tipo: "dinheiro",
-    mostrar: (v) => `ILNET ${v}`,
+    mostrar: (v) => `IL$ ${v}`,
         obrigatorio: true,
       },
       {
@@ -1540,7 +1540,7 @@ function LanceDialog({
         secao: "Lance",
         pergunta: "Qual foi o lance?",
         tipo: "dinheiro",
-        mostrar: (v) => `ILNET ${v}`,
+        mostrar: (v) => `IL$ ${v}`,
         obrigatorio: true,
       },
     ],

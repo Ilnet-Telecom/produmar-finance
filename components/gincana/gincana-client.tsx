@@ -299,7 +299,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     secao: "Leilão",
     pergunta: "Quanto cada participante recebe para o leilão?",
     tipo: "dinheiro",
-    mostrar: (v) => `ILNET ${v}`,
+    mostrar: (v) => `IL$ ${v}`,
     obrigatorio: true,
     quando: (d) => d.tipo === "leilao",
     dica: "Dinheiro de brincadeira, sem valor. Todo mundo começa com o mesmo saldo.",
