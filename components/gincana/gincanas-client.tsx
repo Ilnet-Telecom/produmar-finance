@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, ChevronRight, Gavel, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -155,8 +154,9 @@ const PASSOS: PassoDef<Campo>[] = [
 const VAZIO: Dados = { nome: "", valor: "2.617,00", participantes: "" };
 
 function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [indo, setIndo] = useState(false);
+  const ocupado = isPending || indo;
   const [erro, setErro] = useState<string | null>(null);
   const [dados, setDados] = useState<Dados>(VAZIO);
 
@@ -164,6 +164,7 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
     if (!open) return;
     setDados(VAZIO);
     setErro(null);
+    setIndo(false);
   }, [open]);
 
   const fluxo = usePassoAPasso(PASSOS, dados, open, false);
@@ -187,8 +188,11 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
         setErro(falha ?? "Não foi possível criar a gincana.");
         return;
       }
-      onClose();
-      router.push(`/gincana/${r.id}`);
+      // Navegação inteira, não router.push: no Next 14.2 o refresh da lista que
+      // a action pede (revalidatePath) chegava depois do push e voltava a tela
+      // para /gincana vazia. O diálogo fica em "Criando..." até a gincana abrir.
+      setIndo(true);
+      window.location.assign(`/gincana/${r.id}`);
     });
   }
 
@@ -245,7 +249,7 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
                 type="button"
                 variant="outline"
                 onClick={fluxo.voltar}
-                disabled={isPending}
+                disabled={ocupado}
                 className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
               >
                 Voltar
@@ -253,10 +257,10 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
               <Button
                 type="button"
                 onClick={salvar}
-                disabled={isPending || fluxo.faltando.length > 0}
+                disabled={ocupado || fluxo.faltando.length > 0}
                 className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
               >
-                {isPending ? "Criando..." : "Criar gincana"}
+                {ocupado ? "Criando..." : "Criar gincana"}
               </Button>
             </DialogFooter>
           </div>
