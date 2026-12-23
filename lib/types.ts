@@ -3282,3 +3282,42 @@ export interface AlimentacaoRefeicao {
   obra_id?: string | null;
   sector_id?: string | null;
 }
+
+// ============================================================================
+// GINCANA — o leilão com dinheiro de brincadeira no celular (migration 164)
+// ============================================================================
+
+/** A gincana: cada participante começa com `valor_inicial` na carteira. */
+export interface Gincana {
+  id: string;
+  nome: string;
+  valor_inicial: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+/** Participante e a carteira dele. O `token` é a chave do link pessoal. */
+export interface GincanaParticipante {
+  id: string;
+  gincana_id: string;
+  nome: string;
+  token: string;
+  saldo: number;
+  ordem: number;
+  created_at: string;
+}
+
+export type GincanaCobrancaSituacao = "pendente" | "paga" | "cancelada";
+
+/** Item arrematado: o leiloeiro cobra, o participante paga pelo celular. */
+export interface GincanaCobranca {
+  id: string;
+  gincana_id: string;
+  participante_id: string;
+  item: string;
+  valor: number;
+  situacao: GincanaCobrancaSituacao;
+  pago_pelo: "celular" | "caixa" | null;
+  pago_em: string | null;
+  created_at: string;
+}

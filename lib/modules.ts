@@ -24,6 +24,7 @@ import {
   LandPlot,
   Trees,
   UtensilsCrossed,
+  Gavel,
   type LucideIcon,
 } from "lucide-react";
 
@@ -220,6 +221,19 @@ export const APP_MODULES: AppModule[] = [
     accentIcon:
       "bg-cyan-50 text-cyan-600 dark:bg-cyan-900/40 dark:text-cyan-400",
     tabs: [{ href: "/prefeitura", label: "Prefeitura", short: "Prefeit.", icon: Landmark }],
+  },
+  {
+    // O leilão da gincana com dinheiro de brincadeira: o leiloeiro cobra o
+    // item arrematado e o participante paga pela carteira no celular — ver a
+    // migration 164.
+    slug: "gincana",
+    name: "Gincana",
+    description: "Leilão com dinheiro de brincadeira: o caixa do leiloeiro e a carteira no celular",
+    href: "/gincana",
+    icon: Gavel,
+    accentIcon:
+      "bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400",
+    tabs: [{ href: "/gincana", label: "Gincana", short: "Gincana", icon: Gavel }],
   },
   {
     slug: "animais",

@@ -76,6 +76,10 @@ export async function updateSession(request: NextRequest) {
     // própria rota reconsulta o boleto na Cora antes de confiar em qualquer
     // coisa — não depende do middleware para segurança.
     path.startsWith("/api/webhooks/cora") ||
+    // A carteira do participante da gincana (migration 164): abre pelo link
+    // pessoal no celular de quem não tem login. A própria página confere a
+    // chave do link no banco antes de mostrar ou pagar qualquer coisa.
+    path.startsWith("/carteira/") ||
     path === "/";
 
   // Usuário não autenticado → login

@@ -19,6 +19,7 @@ export const ASSIGNABLE_MODULE_SLUGS = [
   "prefeitura",
   "medicoes",
   "chacaras",
+  "gincana",
 ] as const;
 
 export type ModuleSlug = (typeof ASSIGNABLE_MODULE_SLUGS)[number];
@@ -63,6 +64,9 @@ export const MODULE_ROUTE_PREFIXES: Record<ModuleSlug, string[]> = {
   medicoes: ["/medicoes", "/medir-cerca"],
   // Chácaras: a agenda dos aluguéis do Sítio Castro e da Chácara Thalles (142)
   chacaras: ["/chacaras"],
+  // Gincana: o caixa do leiloeiro (164). A carteira do participante fica em
+  // /carteira/<token>, fora do login — ver lib/supabase/middleware.ts.
+  gincana: ["/gincana"],
 };
 
 /**

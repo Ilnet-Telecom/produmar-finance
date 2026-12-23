@@ -1,0 +1,290 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, Gavel, Loader2, Wallet, XCircle } from "lucide-react";
+import { actionError } from "@/lib/action-result";
+import { cn, formatBRL } from "@/lib/utils";
+import {
+  estadoDaCarteira,
+  pagarCobranca,
+  type EstadoDaCarteira,
+} from "@/app/carteira/[token]/actions";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A CARTEIRA NO CELULAR DO PARTICIPANTE (migration 164)
+// ─────────────────────────────────────────────────────────────────────────────
+// O saldo grande no topo. Quando o leiloeiro lança um item arrematado, a
+// cobrança aparece aqui sozinha (a tela se atualiza a cada poucos segundos) e
+// o participante paga com dois toques: "Pagar" e "Confirmar".
+// ─────────────────────────────────────────────────────────────────────────────
+
+const INTERVALO_MS = 3000;
+
+function horaDe(iso: string): string {
+  return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+export function CarteiraClient({
+  token,
+  inicial,
+}: {
+  token: string;
+  inicial: EstadoDaCarteira | { error: string };
+}) {
+  const [estado, setEstado] = useState<EstadoDaCarteira | null>("error" in inicial ? null : inicial);
+  const [erroLink, setErroLink] = useState<string | null>("error" in inicial ? inicial.error : null);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [pagando, setPagando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [semRede, setSemRede] = useState(false);
+  const ocupado = useRef(false);
+  const jaAbriu = useRef(estado !== null);
+
+  const atualizar = useCallback(async () => {
+    if (ocupado.current) return;
+    ocupado.current = true;
+    try {
+      const r = await estadoDaCarteira(token);
+      if (!r) {
+        setSemRede(true);
+      } else if ("error" in r) {
+        if (!jaAbriu.current) setErroLink(r.error);
+        else setSemRede(true);
+      } else {
+        jaAbriu.current = true;
+        setEstado(r);
+        setErroLink(null);
+        setSemRede(false);
+      }
+    } catch {
+      setSemRede(true);
+    } finally {
+      ocupado.current = false;
+    }
+  }, [token]);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") atualizar();
+    }, INTERVALO_MS);
+    const aoVoltar = () => document.visibilityState === "visible" && atualizar();
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, [atualizar]);
+
+  // o recado de "pago" some sozinho
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(null), aviso.tipo === "ok" ? 6000 : 9000);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  async function pagar(id: string, valor: number, item: string) {
+    setPagando(id);
+    setAviso(null);
+    try {
+      const r = await pagarCobranca(token, id);
+      const falha = actionError(r);
+      if (falha) setAviso({ tipo: "erro", texto: falha });
+      else setAviso({ tipo: "ok", texto: `Pago! Saiu ${formatBRL(valor)} da sua carteira por ${item}.` });
+    } catch {
+      setAviso({ tipo: "erro", texto: "Sem internet agora. Tente pagar de novo." });
+    }
+    setConfirmando(null);
+    setPagando(null);
+    await atualizar();
+  }
+
+  if (!estado) {
+    return (
+      <main className="min-h-[100dvh] bg-fuchsia-700 px-5 py-10 text-white">
+        <div className="mx-auto max-w-md space-y-3 text-center">
+          <Wallet className="mx-auto h-12 w-12 opacity-80" />
+          <h1 className="text-2xl font-bold">Carteira da gincana</h1>
+          <p className="text-base text-fuchsia-50">{erroLink ?? "Carregando..."}</p>
+        </div>
+      </main>
+    );
+  }
+
+  const pendentes = estado.cobrancas.filter((c) => c.situacao === "pendente");
+  const historico = estado.cobrancas.filter((c) => c.situacao !== "pendente");
+  const gasto = estado.cobrancas
+    .filter((c) => c.situacao === "paga")
+    .reduce((s, c) => s + c.valor, 0);
+
+  return (
+    <main className="min-h-[100dvh] bg-slate-50 pb-10 dark:bg-slate-950">
+      {/* O saldo, grande, no topo */}
+      <section
+        className="bg-fuchsia-700 px-5 pb-8 text-white"
+        style={{ paddingTop: "max(20px, env(safe-area-inset-top))" }}
+      >
+        <div className="mx-auto max-w-md">
+          <p className="text-sm font-semibold text-fuchsia-100">{estado.gincana}</p>
+          <h1 className="mt-1 text-2xl font-bold leading-tight">Olá, {estado.nome}</h1>
+          <div className="mt-6 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
+            <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
+              <Wallet className="h-4 w-4" /> Seu saldo
+            </p>
+            <p className="mt-1 text-[44px] font-extrabold leading-none tabular-nums tracking-tight">
+              {formatBRL(estado.saldo)}
+            </p>
+            <p className="mt-3 text-sm text-fuchsia-100">
+              Começou com {formatBRL(estado.valorInicial)}
+              {gasto > 0 && <> · já gastou {formatBRL(gasto)}</>}
+            </p>
+            <p className="mt-1 text-xs font-bold text-fuchsia-200">DINHEIRO DE BRINCADEIRA · SEM VALOR</p>
+          </div>
+          {semRede && (
+            <p className="mt-3 rounded-xl bg-amber-400 px-3 py-2 text-sm font-semibold text-amber-950">
+              Sem conexão agora — o saldo pode estar desatualizado.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-md space-y-4 px-5 pt-5">
+        {aviso && (
+          <p
+            role="status"
+            className={cn(
+              "flex items-start gap-2 rounded-2xl px-4 py-3 text-base font-semibold",
+              aviso.tipo === "ok"
+                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
+            )}
+          >
+            {aviso.tipo === "ok" ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0" />
+            ) : (
+              <XCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+            )}
+            {aviso.texto}
+          </p>
+        )}
+
+        {/* O que falta pagar */}
+        {pendentes.length > 0 ? (
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+              {pendentes.length === 1 ? "Você arrematou — falta pagar" : "Você arrematou — faltam pagar"}
+            </h2>
+            {pendentes.map((c) => {
+              const naConfirmacao = confirmando === c.id;
+              const esteVai = pagando === c.id;
+              const semSaldo = c.valor > estado.saldo;
+              return (
+                <div
+                  key={c.id}
+                  className="rounded-3xl border-2 border-amber-400 bg-white p-5 shadow-sm dark:bg-slate-900"
+                >
+                  <p className="flex items-center gap-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
+                    <Gavel className="h-4 w-4" /> Item arrematado · {horaDe(c.created_at)}
+                  </p>
+                  <p className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-50 break-words">{c.item}</p>
+                  <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900 dark:text-slate-50">
+                    {formatBRL(c.valor)}
+                  </p>
+
+                  {semSaldo ? (
+                    <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-300">
+                      Seu saldo não dá para pagar este item. Fale com o leiloeiro.
+                    </p>
+                  ) : naConfirmacao ? (
+                    <div className="mt-4 space-y-2">
+                      <p className="text-base text-slate-700 dark:text-slate-200">
+                        Pagar {formatBRL(c.valor)} ao caixa? Vai ficar{" "}
+                        <b>{formatBRL(estado.saldo - c.valor)}</b> na carteira.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmando(null)}
+                          disabled={esteVai}
+                          className="h-14 flex-1 rounded-2xl border border-slate-300 text-base font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200"
+                        >
+                          Voltar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => pagar(c.id, c.valor, c.item)}
+                          disabled={esteVai}
+                          className="flex h-14 flex-[2] items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-lg font-bold text-white disabled:opacity-70"
+                        >
+                          {esteVai && <Loader2 className="h-5 w-5 animate-spin" />}
+                          {esteVai ? "Pagando..." : "Confirmar"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmando(c.id)}
+                      className="mt-4 h-14 w-full rounded-2xl bg-fuchsia-700 text-lg font-bold text-white active:scale-[0.99]"
+                    >
+                      Pagar {formatBRL(c.valor)}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+            <Gavel className="mx-auto h-8 w-8 text-fuchsia-600 dark:text-fuchsia-400" />
+            <p className="mt-2 text-base font-semibold text-slate-800 dark:text-slate-100">Nada para pagar agora</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Quando você arrematar um item, a cobrança aparece aqui sozinha.
+            </p>
+          </div>
+        )}
+
+        {/* O que já passou */}
+        {historico.length > 0 && (
+          <div className="space-y-2">
+            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">Seus arremates</h2>
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+              {historico.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <span className="min-w-0">
+                    <span
+                      className={cn(
+                        "block truncate font-semibold text-slate-800 dark:text-slate-100",
+                        c.situacao === "cancelada" && "line-through opacity-60"
+                      )}
+                    >
+                      {c.item}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {c.situacao === "cancelada"
+                        ? "Cancelado pelo leiloeiro"
+                        : `Pago às ${horaDe(c.pago_em ?? c.created_at)}${c.pago_pelo === "caixa" ? " no caixa" : ""}`}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "flex-shrink-0 font-bold tabular-nums",
+                      c.situacao === "cancelada"
+                        ? "text-slate-400 line-through"
+                        : "text-slate-900 dark:text-slate-50"
+                    )}
+                  >
+                    − {formatBRL(c.valor)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <p className="pt-2 text-center text-xs text-slate-400 dark:text-slate-500">
+          Dica: no iPhone, toque em Compartilhar → “Adicionar à Tela de Início” para abrir a carteira com um toque.
+        </p>
+      </div>
+    </main>
+  );
+}
