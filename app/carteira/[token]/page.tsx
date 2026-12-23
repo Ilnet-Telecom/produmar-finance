@@ -5,8 +5,8 @@ import { estadoDaCarteira } from "./actions";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Carteira da gincana",
-  description: "Dinheiro de brincadeira, sem valor: o saldo e os pagamentos do leilão da gincana",
+  title: "Carteira do leilão",
+  description: "Dinheiro de brincadeira, sem valor: o saldo e os pagamentos do leilão",
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Carteira" },
   robots: { index: false, follow: false },
 };
