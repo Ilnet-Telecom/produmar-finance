@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/passo-a-passo";
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
-import { cn, formatBRL, parseMoney } from "@/lib/utils";
+import { cn, parseMoney } from "@/lib/utils";
+import { formatIlnet } from "@/lib/gincana";
 import {
   adicionarParticipante,
   apagarGincana,
@@ -102,7 +103,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
       <h2 className="font-semibold text-slate-800 dark:text-slate-100">Provas</h2>
       {provas.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
-          <Trophy className="mx-auto h-9 w-9 text-fuchsia-600" />
+          <Trophy className="mx-auto h-9 w-9 text-blue-600" />
           <p className="mt-2 font-semibold text-slate-800 dark:text-slate-100">Nenhuma prova ainda</p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Cadastre as provas da gincana: provas com pontos e o leilão com dinheiro de brincadeira.
@@ -126,7 +127,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
                     className={cn(
                       "flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl",
                       leilao
-                        ? "bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400"
+                        ? "bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400"
                         : "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
                     )}
                   >
@@ -138,7 +139,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
                     </span>
                     <span className="block text-sm text-slate-500 dark:text-slate-400">
                       {rotulo}
-                      {leilao && p.valor_inicial != null && <> · {formatBRL(p.valor_inicial)} cada</>}
+                      {leilao && p.valor_inicial != null && <> · {formatIlnet(p.valor_inicial)} cada</>}
                       {provasComPontos.has(p.id) && <> · pontos lançados</>}
                     </span>
                   </span>
@@ -162,7 +163,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
             {participantes.length === 1 ? "participante" : "participantes"}
           </p>
         </div>
-        <Button onClick={() => setNovaProva(true)} className="h-12 bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800">
+        <Button onClick={() => setNovaProva(true)} className="h-12 bg-blue-700 px-5 text-base hover:bg-blue-800">
           <Plus className="h-5 w-5" /> Nova prova
         </Button>
       </div>
@@ -298,6 +299,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     secao: "Leilão",
     pergunta: "Quanto cada participante recebe para o leilão?",
     tipo: "dinheiro",
+    mostrar: (v) => `ILNET ${v}`,
     obrigatorio: true,
     quando: (d) => d.tipo === "leilao",
     dica: "Dinheiro de brincadeira, sem valor. Todo mundo começa com o mesmo saldo.",
@@ -367,7 +369,7 @@ function NovaProvaDialog({
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
               <Plus className="h-4 w-4" />
             </span>
             {fluxo.naRevisao ? "Revisar a prova" : "Nova prova"}
@@ -488,7 +490,7 @@ export function NovoParticipanteDialog({
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
               <UserPlus className="h-4 w-4" />
             </span>
             {provaId ? "Incluir no leilão" : "Incluir participante"}

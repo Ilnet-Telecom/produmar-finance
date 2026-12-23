@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Gavel, Loader2, Trophy, Wallet, XCircle } from "lucide-react";
 import { actionError } from "@/lib/action-result";
-import { cn, formatBRL } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { formatIlnet, numeroIlnet } from "@/lib/gincana";
 import {
   estadoDaCarteira,
   pagarCobranca,
@@ -63,7 +64,7 @@ export function CarteiraClient({
         if (jaAbriu.current && novos.length > 0) {
           const soma = novos.reduce((s, c) => s + c.valor, 0);
           const motivo = novos.length === 1 && novos[0].motivo ? ` (${novos[0].motivo})` : "";
-          setAviso({ tipo: "ok", texto: `Entrou ${formatBRL(soma)} na sua carteira${motivo}!` });
+          setAviso({ tipo: "ok", texto: `Entrou ${formatIlnet(soma)} na sua carteira${motivo}!` });
         }
         creditosVistos.current = new Set(r.creditos.map((c) => c.id));
         jaAbriu.current = true;
@@ -104,7 +105,7 @@ export function CarteiraClient({
       const r = await pagarCobranca(token, id);
       const falha = actionError(r);
       if (falha) setAviso({ tipo: "erro", texto: falha });
-      else setAviso({ tipo: "ok", texto: `Pago! Saiu ${formatBRL(valor)} da sua carteira por ${item}.` });
+      else setAviso({ tipo: "ok", texto: `Pago! Saiu ${formatIlnet(valor)} da sua carteira por ${item}.` });
     } catch {
       setAviso({ tipo: "erro", texto: "Sem internet agora. Tente pagar de novo." });
     }
@@ -115,11 +116,11 @@ export function CarteiraClient({
 
   if (!estado) {
     return (
-      <main className="min-h-[100dvh] bg-fuchsia-700 px-5 py-10 text-white">
+      <main className="min-h-[100dvh] bg-blue-700 px-5 py-10 text-white">
         <div className="mx-auto max-w-md space-y-3 text-center">
           <Wallet className="mx-auto h-12 w-12 opacity-80" />
           <h1 className="text-2xl font-bold">Carteira do leilão</h1>
-          <p className="text-base text-fuchsia-50">{erroLink ?? "Carregando..."}</p>
+          <p className="text-base text-blue-50">{erroLink ?? "Carregando..."}</p>
         </div>
       </main>
     );
@@ -143,15 +144,15 @@ export function CarteiraClient({
     <main className="min-h-[100dvh] bg-slate-50 pb-10 dark:bg-slate-950">
       {/* O saldo, grande, no topo */}
       <section
-        className="bg-fuchsia-700 px-5 pb-8 text-white"
+        className="bg-blue-700 px-5 pb-8 text-white"
         style={{ paddingTop: "max(20px, env(safe-area-inset-top))" }}
       >
         <div className="mx-auto max-w-md">
-          <p className="text-sm font-semibold text-fuchsia-100">{estado.gincana}</p>
+          <p className="text-sm font-semibold text-blue-100">{estado.gincana}</p>
           <h1 className="mt-1 text-2xl font-bold leading-tight">Olá, {estado.nome}</h1>
           {estado.leiloes.length === 0 ? (
             <div className="mt-6 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
-              <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
+              <p className="flex items-center gap-2 text-sm font-semibold text-blue-100">
                 <Wallet className="h-4 w-4" /> Sua carteira
               </p>
               <p className="mt-2 text-base font-semibold">
@@ -163,7 +164,7 @@ export function CarteiraClient({
               const gasto = gastoNo(l.id);
               return (
                 <div key={l.id} className="mt-5 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
-                  <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
+                  <p className="flex items-center gap-2 text-sm font-semibold text-blue-100">
                     <Wallet className="h-4 w-4" /> {variosLeiloes ? `Saldo — ${l.nome}` : "Seu saldo"}
                   </p>
                   <p
@@ -172,20 +173,21 @@ export function CarteiraClient({
                       variosLeiloes ? "text-[34px]" : "text-[44px]"
                     )}
                   >
-                    {formatBRL(l.saldo)}
+                    <span className="mr-2 align-middle text-[0.45em] font-bold tracking-normal text-blue-200">ILNET</span>
+                    {numeroIlnet(l.saldo)}
                   </p>
-                  <p className="mt-3 text-sm text-fuchsia-100">
-                    Começou com {formatBRL(l.valorInicial)}
-                    {l.adicionado > 0 && <> · ganhou {formatBRL(l.adicionado)}</>}
-                    {gasto > 0 && <> · já gastou {formatBRL(gasto)}</>}
+                  <p className="mt-3 text-sm text-blue-100">
+                    Começou com {formatIlnet(l.valorInicial)}
+                    {l.adicionado > 0 && <> · ganhou {formatIlnet(l.adicionado)}</>}
+                    {gasto > 0 && <> · já gastou {formatIlnet(gasto)}</>}
                   </p>
-                  <p className="mt-1 text-xs font-bold text-fuchsia-200">DINHEIRO DE BRINCADEIRA · SEM VALOR</p>
+                  <p className="mt-1 text-xs font-bold text-blue-200">MOEDA ILNET · DE BRINCADEIRA, SEM VALOR</p>
                 </div>
               );
             })
           )}
           {estado.pontos !== 0 && (
-            <p className="mt-3 flex items-center gap-2 text-base font-semibold text-fuchsia-50">
+            <p className="mt-3 flex items-center gap-2 text-base font-semibold text-blue-50">
               <Trophy className="h-5 w-5" /> Seus pontos na gincana:{" "}
               <span className="tabular-nums">{estado.pontos.toLocaleString("pt-BR")}</span>
             </p>
@@ -241,7 +243,7 @@ export function CarteiraClient({
                   </p>
                   <p className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-50 break-words">{c.item}</p>
                   <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900 dark:text-slate-50">
-                    {formatBRL(c.valor)}
+                    {formatIlnet(c.valor)}
                   </p>
 
                   {semSaldo ? (
@@ -251,8 +253,8 @@ export function CarteiraClient({
                   ) : naConfirmacao ? (
                     <div className="mt-4 space-y-2">
                       <p className="text-base text-slate-700 dark:text-slate-200">
-                        Pagar {formatBRL(c.valor)} ao caixa? Vai ficar{" "}
-                        <b>{formatBRL(saldoDoLeilao - c.valor)}</b> na carteira.
+                        Pagar {formatIlnet(c.valor)} ao caixa? Vai ficar{" "}
+                        <b>{formatIlnet(saldoDoLeilao - c.valor)}</b> na carteira.
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -278,9 +280,9 @@ export function CarteiraClient({
                     <button
                       type="button"
                       onClick={() => setConfirmando(c.id)}
-                      className="mt-4 h-14 w-full rounded-2xl bg-fuchsia-700 text-lg font-bold text-white active:scale-[0.99]"
+                      className="mt-4 h-14 w-full rounded-2xl bg-blue-700 text-lg font-bold text-white active:scale-[0.99]"
                     >
-                      Pagar {formatBRL(c.valor)}
+                      Pagar {formatIlnet(c.valor)}
                     </button>
                   )}
                 </div>
@@ -289,7 +291,7 @@ export function CarteiraClient({
           </div>
         ) : (
           <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
-            <Gavel className="mx-auto h-8 w-8 text-fuchsia-600 dark:text-fuchsia-400" />
+            <Gavel className="mx-auto h-8 w-8 text-blue-600 dark:text-blue-400" />
             <p className="mt-2 text-base font-semibold text-slate-800 dark:text-slate-100">Nada para pagar agora</p>
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Quando você arrematar um item, a cobrança aparece aqui sozinha.
@@ -314,7 +316,7 @@ export function CarteiraClient({
                       </span>
                     </span>
                     <span className="flex-shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                      + {formatBRL(m.c.valor)}
+                      + {formatIlnet(m.c.valor)}
                     </span>
                   </li>
                 ) : (
@@ -359,7 +361,7 @@ function ArremateDoHistorico({ c }: { c: CobrancaDaCarteira }) {
                         : "text-slate-900 dark:text-slate-50"
                     )}
                   >
-                    − {formatBRL(c.valor)}
+                    − {formatIlnet(c.valor)}
                   </span>
                 </li>
   );

@@ -80,6 +80,9 @@ export async function updateSession(request: NextRequest) {
     // pessoal no celular de quem não tem login. A própria página confere a
     // chave do link no banco antes de mostrar ou pagar qualquer coisa.
     path.startsWith("/carteira/") ||
+    // O telão do leilão (migration 170): só mostra, sem login, pelo link do
+    // leilão; a página confere a chave no banco.
+    path.startsWith("/telao/") ||
     path === "/";
 
   // Usuário não autenticado → login

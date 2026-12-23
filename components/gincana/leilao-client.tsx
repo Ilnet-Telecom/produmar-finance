@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Coins, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, UserPlus, Users, Wallet, X } from "lucide-react";
+import { Check, Coins, Copy, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, Tv, UserPlus, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,18 +18,22 @@ import {
 } from "@/components/ui/passo-a-passo";
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
-import { cn, formatBRL, parseMoney } from "@/lib/utils";
+import { cn, parseMoney } from "@/lib/utils";
+import { formatIlnet } from "@/lib/gincana";
 import {
   adicionarDinheiro,
   apagarItem,
   cancelarCobranca,
   cobrarItem,
+  darLance,
   desfazerDinheiro,
+  desfazerLance,
+  levarAoTelao,
   receberNoCaixa,
   salvarItem,
   type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
-import type { GincanaCobranca, GincanaCredito, GincanaItem, GincanaParticipante } from "@/lib/types";
+import type { GincanaCobranca, GincanaCredito, GincanaItem, GincanaLance, GincanaParticipante } from "@/lib/types";
 import { AvisoDeErro, CarteiraDialog } from "./compartilhado";
 import { NovoParticipanteDialog } from "./gincana-client";
 
@@ -58,7 +62,7 @@ function paraCampo(n: number): string {
 }
 
 /** Quem abriu a cobrança já escolheu o participante (tocou no nome) ou o item (tocou em "Arrematar"). */
-type AberturaDaCobranca = { participante: string; item: GincanaItem | null };
+type AberturaDaCobranca = { participante: string; item: GincanaItem | null; /** Veio do maior lance: já sabe o valor. */ valor?: number };
 
 export function LeilaoCaixa({
   estado,
@@ -75,7 +79,9 @@ export function LeilaoCaixa({
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { prova, participantes, cobrancas, itens, creditos } = estado;
+  const { prova, participantes, cobrancas, itens, creditos, lances } = estado;
+  const [lanceAberto, setLanceAberto] = useState(false);
+  const [copiado, setCopiado] = useState(false);
   const [dinheiro, setDinheiro] = useState<string | null>(null); // participante já escolhido, ou ""
 
   /** A cobrança que vale (pendente ou paga) de cada item cadastrado. */
@@ -120,8 +126,56 @@ export function LeilaoCaixa({
   const nasCarteiras = participantes.reduce((s, p) => s + carteiraDe(p).saldo, 0);
   const totalAdicionado = creditos.reduce((s, c) => s + Number(c.valor), 0);
 
+  // O TELÃO (migration 170): o item que está lá, os lances dele e o arremate
+  const maiorDe = useMemo(() => {
+    const m = new Map<string, GincanaLance>();
+    for (const l of lances) {
+      const atual = m.get(l.item_id);
+      if (!atual || l.valor > atual.valor) m.set(l.item_id, l);
+    }
+    return (itemId: string) => m.get(itemId) ?? null;
+  }, [lances]);
+  const itemNoTelao = itens.find((i) => i.id === prova.item_no_telao) ?? null;
+  const lancesDoTelao = itemNoTelao
+    ? lances.filter((l) => l.item_id === itemNoTelao.id).sort((a, b) => b.valor - a.valor)
+    : [];
+  const maiorLance = itemNoTelao ? maiorDe(itemNoTelao.id) : null;
+  const arremateDoTelao = itemNoTelao ? arremateDe.get(itemNoTelao.id) ?? null : null;
+  const proximo = disponiveis.find((i) => i.id !== itemNoTelao?.id) ?? null;
+  const linkDoTelao = prova.telao_token ? `/telao/${prova.telao_token}` : null;
+
+  function telao(itemId: string | null) {
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await levarAoTelao(prova.id, itemId));
+      if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
+
+  function apagarLance(l: GincanaLance) {
+    if (!confirm(`Apagar o lance de ${formatIlnet(l.valor)} de ${nomeDe(l.participante_id)}?`)) return;
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await desfazerLance(l.id));
+      if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
+
+  async function copiarLink() {
+    if (!linkDoTelao) return;
+    try {
+      await navigator.clipboard.writeText(window.location.origin + linkDoTelao);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      setErro(`Não deu para copiar. O link é: ${window.location.origin}${linkDoTelao}`);
+    }
+  }
+
   function desfazer(c: GincanaCredito) {
-    if (!confirm(`Desfazer os ${formatBRL(c.valor)} adicionados para ${nomeDe(c.participante_id)}?`)) return;
+    if (!confirm(`Desfazer os ${formatIlnet(c.valor)} adicionados para ${nomeDe(c.participante_id)}?`)) return;
     setErro(null);
     startTransition(async () => {
       const falha = actionError(await desfazerDinheiro(c.id));
@@ -147,7 +201,7 @@ export function LeilaoCaixa({
         <Button
           onClick={() => setCobrar({ participante: "", item: null })}
           disabled={participantes.length === 0}
-          className="h-12 w-full bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800 sm:w-auto"
+          className="h-12 w-full bg-blue-700 px-5 text-base hover:bg-blue-800 sm:w-auto"
         >
           <Gavel className="h-5 w-5" /> Cobrar item arrematado
         </Button>
@@ -173,12 +227,12 @@ export function LeilaoCaixa({
 
       {/* O caixa em números */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <div className="col-span-2 rounded-2xl bg-fuchsia-700 p-4 text-white sm:col-span-1">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-fuchsia-100">
+        <div className="col-span-2 rounded-2xl bg-blue-700 p-4 text-white sm:col-span-1">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-blue-100">
             <Wallet className="h-4 w-4" /> Caixa recebido
           </p>
-          <p className="mt-1 text-3xl font-extrabold tabular-nums">{formatBRL(recebido)}</p>
-          <p className="text-sm text-fuchsia-100">
+          <p className="mt-1 text-3xl font-extrabold tabular-nums">{formatIlnet(recebido)}</p>
+          <p className="text-sm text-blue-100">
             {pagas.length} {pagas.length === 1 ? "item pago" : "itens pagos"}
           </p>
         </div>
@@ -187,7 +241,7 @@ export function LeilaoCaixa({
             <Hourglass className="h-4 w-4" /> Aguardando
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-amber-900 dark:text-amber-200">
-            {formatBRL(aguardando)}
+            {formatIlnet(aguardando)}
           </p>
           <p className="text-sm text-amber-700 dark:text-amber-400">
             {pendentes.length} {pendentes.length === 1 ? "cobrança" : "cobranças"}
@@ -198,13 +252,137 @@ export function LeilaoCaixa({
             <Users className="h-4 w-4" /> Nas carteiras
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-slate-800 dark:text-slate-100">
-            {formatBRL(nasCarteiras)}
+            {formatIlnet(nasCarteiras)}
           </p>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            {totalAdicionado > 0 ? <>com {formatBRL(totalAdicionado)} adicionados</> : "somando todo mundo"}
+            {totalAdicionado > 0 ? <>com {formatIlnet(totalAdicionado)} adicionados</> : "somando todo mundo"}
           </p>
         </div>
       </div>
+
+      {/* O telão: o item que está sendo leiloado, os lances e o arremate */}
+      <section className="space-y-3 rounded-2xl border-2 border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-100">
+            <Tv className="h-5 w-5" /> Telão
+          </h2>
+          {linkDoTelao && (
+            <div className="flex gap-2">
+              <Button variant="outline" className="h-10 bg-white dark:bg-slate-900" onClick={() => window.open(linkDoTelao, "_blank")}>
+                <Tv className="h-4 w-4" /> Abrir telão
+              </Button>
+              <Button variant="outline" className="h-10 bg-white dark:bg-slate-900" onClick={copiarLink}>
+                {copiado ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copiado ? "Copiado!" : "Copiar link"}
+              </Button>
+            </div>
+          )}
+        </div>
+        {!itemNoTelao ? (
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Abra o telão no computador ligado ao projetor ou à TV. Depois toque no botão{" "}
+            <Tv className="inline h-4 w-4" /> de um item da lista: ele aparece no telão, com os lances, quem arrematou e a
+            confirmação do pagamento.
+          </p>
+        ) : (
+          <div className="rounded-xl bg-white p-3 dark:bg-slate-900">
+            <p className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-300">No telão agora</p>
+            <p className="break-words text-lg font-bold text-slate-900 dark:text-slate-50">{itemNoTelao.nome}</p>
+            <p className="text-sm tabular-nums text-slate-500 dark:text-slate-400">
+              Lance inicial {formatIlnet(itemNoTelao.lance_inicial)}
+            </p>
+
+            {arremateDoTelao ? (
+              <p
+                className={cn(
+                  "mt-2 rounded-lg px-3 py-2 text-sm font-semibold",
+                  arremateDoTelao.situacao === "paga"
+                    ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    : "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                )}
+              >
+                {arremateDoTelao.situacao === "paga" ? "Pago — " : "Arrematado, aguardando o pagamento — "}
+                {nomeDe(arremateDoTelao.participante_id)} · {formatIlnet(Number(arremateDoTelao.valor))}
+              </p>
+            ) : maiorLance ? (
+              <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-2xl font-extrabold tabular-nums text-blue-800 dark:text-blue-300">
+                {formatIlnet(maiorLance.valor)}
+                <span className="text-base font-semibold text-slate-700 dark:text-slate-200">
+                  {nomeDe(maiorLance.participante_id)}
+                </span>
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Nenhum lance ainda.</p>
+            )}
+
+            {!arremateDoTelao && lancesDoTelao.length > 1 && (
+              <ul className="mt-2 divide-y divide-slate-100 text-sm dark:divide-slate-800">
+                {lancesDoTelao.slice(1).map((l) => (
+                  <li key={l.id} className="flex items-center gap-2 py-1">
+                    <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-300">{nomeDe(l.participante_id)}</span>
+                    <span className="tabular-nums text-slate-500 dark:text-slate-400">{formatIlnet(l.valor)}</span>
+                    <button
+                      type="button"
+                      onClick={() => apagarLance(l)}
+                      disabled={isPending}
+                      aria-label={`Apagar o lance de ${nomeDe(l.participante_id)}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {!arremateDoTelao ? (
+                <>
+                  <Button
+                    className="h-12 flex-1 bg-blue-700 text-base hover:bg-blue-800"
+                    onClick={() => setLanceAberto(true)}
+                    disabled={participantes.length === 0}
+                  >
+                    <Plus className="h-5 w-5" /> Lance
+                  </Button>
+                  <Button
+                    className="h-12 flex-1 bg-emerald-600 text-base hover:bg-emerald-700"
+                    onClick={() =>
+                      setCobrar({
+                        participante: maiorLance?.participante_id ?? "",
+                        item: itemNoTelao,
+                        valor: maiorLance?.valor,
+                      })
+                    }
+                    disabled={participantes.length === 0}
+                  >
+                    <Gavel className="h-5 w-5" /> Arrematar
+                  </Button>
+                  {maiorLance && (
+                    <Button
+                      variant="outline"
+                      className="h-12 px-3"
+                      onClick={() => apagarLance(maiorLance)}
+                      disabled={isPending}
+                      aria-label="Apagar o último lance"
+                    >
+                      <X className="h-4 w-4" /> Lance
+                    </Button>
+                  )}
+                </>
+              ) : (
+                proximo && (
+                  <Button className="h-12 min-w-0 flex-1 bg-blue-700 text-base hover:bg-blue-800" onClick={() => telao(proximo.id)} disabled={isPending}>
+                    <Tv className="h-5 w-5 flex-shrink-0" /> <span className="truncate">Próximo: {proximo.nome}</span>
+                  </Button>
+                )
+              )}
+              <Button variant="outline" className="h-12" onClick={() => telao(null)} disabled={isPending}>
+                Tirar do telão
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Esperando o participante pagar */}
       {pendentes.length > 0 && (
@@ -226,7 +404,7 @@ export function LeilaoCaixa({
                       </p>
                     </div>
                     <p className="flex-shrink-0 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-50">
-                      {formatBRL(Number(c.valor))}
+                      {formatIlnet(Number(c.valor))}
                     </p>
                   </div>
                   {aberta ? (
@@ -290,7 +468,7 @@ export function LeilaoCaixa({
         </div>
         {itens.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
-            <Package className="mx-auto h-8 w-8 text-fuchsia-600" />
+            <Package className="mx-auto h-8 w-8 text-blue-600" />
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               Cadastre o que vai ser arrematado, cada item com o lance inicial. Na hora do leilão é só
               tocar em “Arrematar”.
@@ -304,7 +482,10 @@ export function LeilaoCaixa({
             {itens.map((it, i) => {
               const c = arremateDe.get(it.id);
               return (
-                <li key={it.id} className="flex items-center gap-3 px-3 py-2.5">
+                <li
+                  key={it.id}
+                  className={cn("flex items-center gap-3 px-3 py-2.5", it.id === prova.item_no_telao && "bg-blue-50 dark:bg-blue-950/30")}
+                >
                   <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-bold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     {i + 1}
                   </span>
@@ -314,26 +495,46 @@ export function LeilaoCaixa({
                     className="min-w-0 flex-1 text-left"
                     aria-label={`Corrigir ${it.nome}`}
                   >
-                    <span className="block break-words font-semibold text-slate-800 dark:text-slate-100">{it.nome}</span>
+                    <span className="block break-words font-semibold text-slate-800 dark:text-slate-100">
+                      {it.nome}
+                      {it.id === prova.item_no_telao && (
+                        <span className="ml-2 rounded bg-blue-700 px-1.5 py-0.5 align-middle text-[10px] font-bold text-white">NO TELÃO</span>
+                      )}
+                    </span>
                     {!c ? (
                       <span className="block text-sm tabular-nums text-slate-500 dark:text-slate-400">
-                        Lance inicial {formatBRL(it.lance_inicial)}
+                        Lance inicial {formatIlnet(it.lance_inicial)}
+                        {maiorDe(it.id) && <> · maior lance {formatIlnet(maiorDe(it.id)!.valor)}</>}
                       </span>
                     ) : c.situacao === "paga" ? (
                       <span className="block text-sm font-medium text-emerald-700 dark:text-emerald-400">
-                        Vendido para {nomeDe(c.participante_id)} · {formatBRL(Number(c.valor))}
+                        Vendido para {nomeDe(c.participante_id)} · {formatIlnet(Number(c.valor))}
                       </span>
                     ) : (
                       <span className="block text-sm font-medium text-amber-700 dark:text-amber-400">
-                        {nomeDe(c.participante_id)} arrematou · {formatBRL(Number(c.valor))} · aguardando
+                        {nomeDe(c.participante_id)} arrematou · {formatIlnet(Number(c.valor))} · aguardando
                       </span>
                     )}
                   </button>
+                  {!c && it.id !== prova.item_no_telao && (
+                    <Button
+                      variant="outline"
+                      onClick={() => telao(it.id)}
+                      disabled={isPending}
+                      aria-label={`Mostrar ${it.nome} no telão`}
+                      className="h-11 flex-shrink-0 px-3"
+                    >
+                      <Tv className="h-4 w-4" />
+                    </Button>
+                  )}
                   {!c && (
                     <Button
-                      onClick={() => setCobrar({ participante: "", item: it })}
+                      onClick={() => {
+                        const m = maiorDe(it.id);
+                        setCobrar({ participante: m?.participante_id ?? "", item: it, valor: m?.valor });
+                      }}
                       disabled={participantes.length === 0}
-                      className="h-11 flex-shrink-0 bg-fuchsia-700 px-3 hover:bg-fuchsia-800"
+                      className="h-11 flex-shrink-0 bg-blue-700 px-3 hover:bg-blue-800"
                     >
                       <Gavel className="h-4 w-4" /> Arrematar
                     </Button>
@@ -365,7 +566,7 @@ export function LeilaoCaixa({
         {participantes.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Ninguém no leilão ainda. Cada participante ganha {formatBRL(valorInicial)} de brincadeira na
+              Ninguém no leilão ainda. Cada participante ganha {formatIlnet(valorInicial)} de brincadeira na
               carteira do celular.
             </p>
             <Button onClick={() => setIncluir(true)} className="mt-3 h-11">
@@ -391,8 +592,8 @@ export function LeilaoCaixa({
                 >
                   <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
                   <span className="block text-sm tabular-nums text-slate-500 dark:text-slate-400">
-                    Saldo {formatBRL(saldo)}
-                    {livre < saldo && <> · livre {formatBRL(livre)}</>}
+                    Saldo {formatIlnet(saldo)}
+                    {livre < saldo && <> · livre {formatIlnet(livre)}</>}
                   </span>
                 </button>
                 <button
@@ -401,12 +602,12 @@ export function LeilaoCaixa({
                   aria-label={`Adicionar dinheiro para ${p.nome}`}
                   className="flex h-11 flex-shrink-0 items-center gap-1 rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                 >
-                  <Plus className="h-4 w-4" /> R$
+                  <Plus className="h-4 w-4" /> ILNET
                 </button>
                 <button
                   type="button"
                   onClick={() => setCarteira(p)}
-                  className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-fuchsia-200 px-3 text-sm font-semibold text-fuchsia-700 hover:bg-fuchsia-50 dark:border-fuchsia-900/50 dark:text-fuchsia-300 dark:hover:bg-fuchsia-950/30"
+                  className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-900/50 dark:text-blue-300 dark:hover:bg-blue-950/30"
                 >
                   <QrCode className="h-4 w-4" /> QR
                 </button>
@@ -435,7 +636,7 @@ export function LeilaoCaixa({
                   </span>
                 </span>
                 <span className="flex-shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                  + {formatBRL(Number(c.valor))}
+                  + {formatIlnet(Number(c.valor))}
                 </span>
               </li>
             ))}
@@ -448,7 +649,7 @@ export function LeilaoCaixa({
         <section className="space-y-2">
           <h2 className="font-semibold text-slate-800 dark:text-slate-100">
             Dinheiro adicionado
-            <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">{formatBRL(totalAdicionado)}</span>
+            <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">{formatIlnet(totalAdicionado)}</span>
           </h2>
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
             {creditos.map((c) => (
@@ -463,13 +664,13 @@ export function LeilaoCaixa({
                   </span>
                 </span>
                 <span className="flex-shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                  + {formatBRL(Number(c.valor))}
+                  + {formatIlnet(Number(c.valor))}
                 </span>
                 <button
                   type="button"
                   onClick={() => desfazer(c)}
                   disabled={isPending}
-                  aria-label={`Desfazer ${formatBRL(Number(c.valor))} de ${nomeDe(c.participante_id)}`}
+                  aria-label={`Desfazer ${formatIlnet(Number(c.valor))} de ${nomeDe(c.participante_id)}`}
                   className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
                 >
                   <X className="h-4 w-4" />
@@ -480,6 +681,17 @@ export function LeilaoCaixa({
         </section>
       )}
 
+      <LanceDialog
+        aberto={lanceAberto && !!itemNoTelao}
+        item={itemNoTelao}
+        maior={maiorLance}
+        provaId={prova.id}
+        participantes={participantes}
+        livreDe={livreDe}
+        nomeDe={nomeDe}
+        onClose={() => setLanceAberto(false)}
+        onFeito={atualizar}
+      />
       <DinheiroDialog
         aberto={dinheiro !== null}
         participanteInicial={dinheiro ?? ""}
@@ -493,6 +705,7 @@ export function LeilaoCaixa({
         aberto={cobrar !== null}
         participanteInicial={cobrar?.participante ?? ""}
         itemFixo={cobrar?.item ?? null}
+        valorSugerido={cobrar?.valor ?? null}
         disponiveis={disponiveis}
         provaId={prova.id}
         participantes={participantes}
@@ -519,7 +732,7 @@ export function LeilaoCaixa({
       <CarteiraDialog
         participante={carteira}
         podeTirar={!!carteira && !cobrancas.some((c) => c.participante_id === carteira.id && c.situacao !== "cancelada")}
-        rodape={carteira ? `Saldo neste leilão: ${formatBRL(carteiraDe(carteira).saldo)}` : undefined}
+        rodape={carteira ? `Saldo neste leilão: ${formatIlnet(carteiraDe(carteira).saldo)}` : undefined}
         onClose={() => setCarteira(null)}
         onFeito={atualizar}
       />
@@ -542,6 +755,7 @@ function CobrarDialog({
   aberto,
   participanteInicial,
   itemFixo,
+  valorSugerido,
   disponiveis,
   provaId,
   participantes,
@@ -553,6 +767,8 @@ function CobrarDialog({
   participanteInicial: string;
   /** Abriu tocando em "Arrematar" num item: ele já vem escolhido. */
   itemFixo: GincanaItem | null;
+  /** O maior lance do item, quando o arremate sai do telão. */
+  valorSugerido: number | null;
   disponiveis: GincanaItem[];
   provaId: string;
   participantes: GincanaParticipante[];
@@ -575,7 +791,11 @@ function CobrarDialog({
       itemId: itemFixo ? itemFixo.id : temLista ? "" : OUTRO,
       item: "",
       participante: participanteInicial,
-      valor: itemFixo && itemFixo.lance_inicial > 0 ? paraCampo(itemFixo.lance_inicial) : "",
+      valor: valorSugerido
+        ? paraCampo(valorSugerido)
+        : itemFixo && itemFixo.lance_inicial > 0
+          ? paraCampo(itemFixo.lance_inicial)
+          : "",
     });
     setComecouCom(participanteInicial);
     setErro(null);
@@ -623,7 +843,7 @@ function CobrarDialog({
                 className={cn(
                   "flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors",
                   valor === it.id
-                    ? "border-fuchsia-600 bg-fuchsia-600 text-white"
+                    ? "border-blue-600 bg-blue-600 text-white"
                     : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 )}
               >
@@ -631,10 +851,10 @@ function CobrarDialog({
                 <span
                   className={cn(
                     "flex-shrink-0 text-xs tabular-nums",
-                    valor === it.id ? "text-fuchsia-100" : "text-slate-500 dark:text-slate-400"
+                    valor === it.id ? "text-blue-100" : "text-slate-500 dark:text-slate-400"
                   )}
                 >
-                  lance inicial {formatBRL(it.lance_inicial)}
+                  lance inicial {formatIlnet(it.lance_inicial)}
                 </span>
               </button>
             ))}
@@ -647,7 +867,7 @@ function CobrarDialog({
               className={cn(
                 "min-h-[48px] w-full rounded-xl border border-dashed px-3 py-2 text-left text-sm font-semibold transition-colors",
                 valor === OUTRO
-                  ? "border-fuchsia-600 bg-fuchsia-600 text-white"
+                  ? "border-blue-600 bg-blue-600 text-white"
                   : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"
               )}
             >
@@ -688,13 +908,13 @@ function CobrarDialog({
                   className={cn(
                     "min-h-[52px] rounded-xl border px-3 py-2 text-left transition-colors",
                     valor === p.id
-                      ? "border-fuchsia-600 bg-fuchsia-600 text-white"
+                      ? "border-blue-600 bg-blue-600 text-white"
                       : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   )}
                 >
                   <span className="block truncate font-semibold">{p.nome}</span>
-                  <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-fuchsia-100" : "text-slate-500 dark:text-slate-400")}>
-                    pode gastar {formatBRL(livre)}
+                  <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-blue-100" : "text-slate-500 dark:text-slate-400")}>
+                    pode gastar {formatIlnet(livre)}
                   </span>
                 </button>
               );
@@ -707,13 +927,15 @@ function CobrarDialog({
         secao: "Arremate",
         pergunta: "Por quanto arrematou?",
         tipo: "dinheiro",
+    mostrar: (v) => `ILNET ${v}`,
         obrigatorio: true,
       },
     ],
     [participantes, livreDe, lista, travado]
   );
 
-  const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
+  // veio do maior lance (item, quem e quanto): abre direto na conferência
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, !!itemFixo && !!participanteInicial && !!valorSugerido);
   const { passo, passos, idx } = fluxo;
 
   const valor = parseMoney(dados.valor);
@@ -752,13 +974,13 @@ function CobrarDialog({
     <div className="space-y-1">
       {itemEscolhido && (
         <p className={cn("text-sm font-semibold", abaixo ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
-          Lance inicial {formatBRL(minimo)}
+          Lance inicial {formatIlnet(minimo)}
           {abaixo && " — o lance não pode ficar abaixo dele"}
         </p>
       )}
       {escolhido && (
         <p className={cn("text-sm font-semibold", passou ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
-          {escolhido.nome} pode gastar até {formatBRL(livre)}
+          {escolhido.nome} pode gastar até {formatIlnet(livre)}
           {passou && " — o lance passou do que ele tem"}
         </p>
       )}
@@ -770,7 +992,7 @@ function CobrarDialog({
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
               <Gavel className="h-4 w-4" />
             </span>
             <span className="min-w-0 truncate">
@@ -795,7 +1017,7 @@ function CobrarDialog({
                 avisoDoValor
               ) : passo.campo === "participante" && travado && itemFixo ? (
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {itemFixo.nome} · lance inicial {formatBRL(itemFixo.lance_inicial)}
+                  {itemFixo.nome} · lance inicial {formatIlnet(itemFixo.lance_inicial)}
                 </p>
               ) : (passo.campo === "itemId" || passo.campo === "item") && comecouCom && escolhido ? (
                 <p className="text-sm text-slate-600 dark:text-slate-300">Arrematado por {escolhido.nome}</p>
@@ -805,7 +1027,7 @@ function CobrarDialog({
         ) : (
           <div className="space-y-4">
             {travado && itemFixo && (
-              <p className="rounded-xl bg-fuchsia-50 px-3 py-2 text-sm font-semibold text-fuchsia-800 dark:bg-fuchsia-950/30 dark:text-fuchsia-200">
+              <p className="rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
                 Item: {itemFixo.nome}
               </p>
             )}
@@ -818,8 +1040,8 @@ function CobrarDialog({
             {(passou || abaixo) && (
               <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
                 {abaixo
-                  ? `O lance não pode ficar abaixo do lance inicial de ${formatBRL(minimo)}.`
-                  : `${escolhido?.nome} só pode gastar ${formatBRL(livre)}.`}
+                  ? `O lance não pode ficar abaixo do lance inicial de ${formatIlnet(minimo)}.`
+                  : `${escolhido?.nome} só pode gastar ${formatIlnet(livre)}.`}
               </p>
             )}
             {erro && (
@@ -844,9 +1066,9 @@ function CobrarDialog({
                 type="button"
                 onClick={salvar}
                 disabled={isPending || fluxo.faltando.length > 0 || passou || abaixo}
-                className={cn(FOOTER_SUBMIT, "h-11 bg-fuchsia-700 hover:bg-fuchsia-800 sm:h-10")}
+                className={cn(FOOTER_SUBMIT, "h-11 bg-blue-700 hover:bg-blue-800 sm:h-10")}
               >
-                {isPending ? "Cobrando..." : `Cobrar ${valor > 0 ? formatBRL(valor) : ""}`}
+                {isPending ? "Cobrando..." : `Cobrar ${valor > 0 ? formatIlnet(valor) : ""}`}
               </Button>
             </DialogFooter>
           </div>
@@ -878,6 +1100,7 @@ const PASSOS_ITEM: PassoDef<CampoItem>[] = [
     secao: "Item do leilão",
     pergunta: "Qual o lance inicial?",
     tipo: "dinheiro",
+    mostrar: (v) => `ILNET ${v}`,
     obrigatorio: true,
     dica: "O arremate não pode sair por menos do que isso. Sem lance mínimo? Deixe 0,00.",
   },
@@ -961,7 +1184,7 @@ function ItemDialog({
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
               {item ? <Pencil className="h-4 w-4" /> : <Package className="h-4 w-4" />}
             </span>
             {item ? "Corrigir item" : `Cadastrar item ${proximoNumero}`}
@@ -1098,7 +1321,7 @@ function DinheiroDialog({
               >
                 <span className="block truncate font-semibold">{p.nome}</span>
                 <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-emerald-100" : "text-slate-500 dark:text-slate-400")}>
-                  saldo {formatBRL(saldoDe(p))}
+                  saldo {formatIlnet(saldoDe(p))}
                 </span>
               </button>
             ))}
@@ -1110,6 +1333,7 @@ function DinheiroDialog({
         secao: "Dinheiro",
         pergunta: "Quanto vai entrar na carteira?",
         tipo: "dinheiro",
+    mostrar: (v) => `ILNET ${v}`,
         obrigatorio: true,
       },
       {
@@ -1181,8 +1405,8 @@ function DinheiroDialog({
             extra={
               passo.campo === "valor" && escolhido ? (
                 <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {escolhido.nome} tem {formatBRL(saldoDe(escolhido))}
-                  {valor > 0 && <> — vai ficar com {formatBRL(saldoDe(escolhido) + valor)}</>}
+                  {escolhido.nome} tem {formatIlnet(saldoDe(escolhido))}
+                  {valor > 0 && <> — vai ficar com {formatIlnet(saldoDe(escolhido) + valor)}</>}
                 </p>
               ) : undefined
             }
@@ -1202,8 +1426,8 @@ function DinheiroDialog({
             />
             {escolhido && valor > 0 && (
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                A carteira de {escolhido.nome} vai de {formatBRL(saldoDe(escolhido))} para{" "}
-                <b>{formatBRL(saldoDe(escolhido) + valor)}</b>. Aparece na hora no celular dele.
+                A carteira de {escolhido.nome} vai de {formatIlnet(saldoDe(escolhido))} para{" "}
+                <b>{formatIlnet(saldoDe(escolhido) + valor)}</b>. Aparece na hora no celular dele.
               </p>
             )}
             <AvisoDeErro erro={erro} />
@@ -1223,7 +1447,208 @@ function DinheiroDialog({
                 disabled={isPending || fluxo.faltando.length > 0}
                 className={cn(FOOTER_SUBMIT, "h-11 bg-emerald-600 hover:bg-emerald-700 sm:h-10")}
               >
-                {isPending ? "Adicionando..." : `Adicionar ${valor > 0 ? formatBRL(valor) : ""}`}
+                {isPending ? "Adicionando..." : `Adicionar ${valor > 0 ? formatIlnet(valor) : ""}`}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LANCE — quem deu e quanto, no item que está no telão (migration 170)
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoLance = "participante" | "valor";
+type DadosLance = Record<CampoLance, string>;
+
+function LanceDialog({
+  aberto,
+  item,
+  maior,
+  provaId,
+  participantes,
+  livreDe,
+  nomeDe,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  item: GincanaItem | null;
+  maior: GincanaLance | null;
+  provaId: string;
+  participantes: GincanaParticipante[];
+  livreDe: (p: GincanaParticipante) => number;
+  nomeDe: (id: string) => string;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<DadosLance>({ participante: "", valor: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    // sem lance ainda, o valor já começa no lance inicial
+    setDados({ participante: "", valor: !maior && item && item.lance_inicial > 0 ? paraCampo(item.lance_inicial) : "" });
+    setErro(null);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const escolhido = participantes.find((p) => p.id === dados.participante) ?? null;
+
+  const passosDef = useMemo<PassoDef<CampoLance>[]>(
+    () => [
+      {
+        campo: "participante",
+        secao: "Lance",
+        pergunta: "Quem deu o lance?",
+        tipo: "especial",
+        obrigatorio: true,
+        mostrar: (v) => participantes.find((p) => p.id === v)?.nome ?? "",
+        especial: (valor, mudarV, avancar) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {participantes.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  mudarV(p.id);
+                  setTimeout(avancar, 120);
+                }}
+                className={cn(
+                  "min-h-[52px] rounded-xl border px-3 py-2 text-left transition-colors",
+                  valor === p.id
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                )}
+              >
+                <span className="block truncate font-semibold">{p.nome}</span>
+                <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-blue-100" : "text-slate-500 dark:text-slate-400")}>
+                  pode gastar {formatIlnet(livreDe(p))}
+                </span>
+              </button>
+            ))}
+          </div>
+        ),
+      },
+      {
+        campo: "valor",
+        secao: "Lance",
+        pergunta: "Qual foi o lance?",
+        tipo: "dinheiro",
+        mostrar: (v) => `ILNET ${v}`,
+        obrigatorio: true,
+      },
+    ],
+    [participantes, livreDe]
+  );
+
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+
+  const valor = parseMoney(dados.valor);
+  const minimo = item?.lance_inicial ?? 0;
+  const baixo = valor > 0 && (maior ? valor <= maior.valor : valor < minimo);
+  const livre = escolhido ? livreDe(escolhido) : 0;
+  const passou = !!escolhido && valor > livre;
+
+  function salvar() {
+    setErro(null);
+    if (!item || !escolhido || valor <= 0) {
+      setErro("Escolha quem deu o lance e o valor.");
+      return;
+    }
+    startTransition(async () => {
+      const falha = actionError(await darLance({ provaId, itemId: item.id, participanteId: escolhido.id, valor }));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  const avisoDoValor = (
+    <div className="space-y-1">
+      <p className={cn("text-sm font-semibold", baixo ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
+        {maior
+          ? `Maior lance: ${formatIlnet(maior.valor)} (${nomeDe(maior.participante_id)}) — o novo tem de passar dele`
+          : `Lance inicial: ${formatIlnet(minimo)}`}
+      </p>
+      {escolhido && (
+        <p className={cn("text-sm font-semibold", passou ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-300")}>
+          {escolhido.nome} pode gastar até {formatIlnet(livre)}
+          {passou && " — o lance passou do que ele tem"}
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+              <Gavel className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 truncate">{fluxo.naRevisao ? "Conferir o lance" : `Lance: ${item?.nome ?? ""}`}</span>
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: v }))}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+            extra={passo.campo === "valor" ? avisoDoValor : undefined}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos
+              passos={passos}
+              dados={dados}
+              onEditar={fluxo.editar}
+              avisoEmBranco="Toque em qualquer item para corrigir."
+            />
+            {(baixo || passou) && (
+              <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
+                {baixo
+                  ? maior
+                    ? `O lance tem de passar de ${formatIlnet(maior.valor)}.`
+                    : `O lance não pode ficar abaixo do lance inicial de ${formatIlnet(minimo)}.`
+                  : `${escolhido?.nome} só pode gastar ${formatIlnet(livre)}.`}
+              </p>
+            )}
+            <AvisoDeErro erro={erro} />
+            <p className="text-sm text-slate-500 dark:text-slate-400">O lance aparece na hora no telão.</p>
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || fluxo.faltando.length > 0 || baixo || passou}
+                className={cn(FOOTER_SUBMIT, "h-11 bg-blue-700 hover:bg-blue-800 sm:h-10")}
+              >
+                {isPending ? "Anotando..." : `Anotar lance ${valor > 0 ? formatIlnet(valor) : ""}`}
               </Button>
             </DialogFooter>
           </div>

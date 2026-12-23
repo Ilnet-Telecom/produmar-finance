@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/passo-a-passo";
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
-import { cn, formatBRL } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { formatIlnet } from "@/lib/gincana";
 import {
   apagarProva,
   estadoDaProva,
@@ -73,12 +74,12 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
           <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">Gincana</span>
         </Link>
         <h1 className="flex items-center gap-2 text-xl font-medium text-produmar-800 dark:text-slate-100">
-          <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-fuchsia-600" : "text-amber-500")} />
+          <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-blue-600" : "text-amber-500")} />
           <span className="truncate">{prova.nome}</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           {rotulo}
-          {leilao && prova.valor_inicial != null && <> · {formatBRL(prova.valor_inicial)} para cada participante</>}
+          {leilao && prova.valor_inicial != null && <> · {formatIlnet(prova.valor_inicial)} para cada participante</>}
         </p>
       </div>
 

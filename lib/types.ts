@@ -3318,6 +3318,10 @@ export interface GincanaProva {
   /** Só no leilão: com quanto cada participante começa. */
   valor_inicial: number | null;
   ordem: number;
+  /** Só no leilão: a chave do link do telão (migration 170). */
+  telao_token?: string | null;
+  /** Só no leilão: o item que o telão mostra agora (migration 170). */
+  item_no_telao?: string | null;
   created_at: string;
 }
 
@@ -3356,6 +3360,17 @@ export interface GincanaCredito {
   participante_id: string;
   valor: number;
   motivo: string | null;
+  created_at: string;
+}
+
+/** Um lance do leilão: quem deu e quanto, num item (migration 170). */
+export interface GincanaLance {
+  id: string;
+  gincana_id: string;
+  prova_id: string;
+  item_id: string;
+  participante_id: string;
+  valor: number;
   created_at: string;
 }
 
