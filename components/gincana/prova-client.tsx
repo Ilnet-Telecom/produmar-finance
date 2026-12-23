@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, Pencil, Trash2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,14 +39,13 @@ import { LeilaoCaixa } from "./leilao-client";
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
-  const router = useRouter();
   const provaId = inicial.prova.id;
   const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaProva(provaId));
   const [lancar, setLancar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { gincana, prova, participantes, pontos } = estado;
+  const { prova, participantes, pontos } = estado;
   const leilao = prova.tipo === "leilao";
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
 
@@ -60,7 +58,8 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
         setErro(falha);
         return;
       }
-      router.push(`/gincana/${gincana.id}`);
+      // navegação inteira: no Next 14.2 o refresh pedido pela action desfazia o router.push
+      window.location.assign("/gincana");
     });
   }
 
@@ -68,10 +67,10 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
     <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
       <div className="min-w-0">
         <Link
-          href={`/gincana/${gincana.id}`}
+          href="/gincana"
           className="mb-1 inline-flex max-w-full items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
         >
-          <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">{gincana.nome}</span>
+          <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">Gincana</span>
         </Link>
         <h1 className="flex items-center gap-2 text-xl font-medium text-produmar-800 dark:text-slate-100">
           <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-fuchsia-600" : "text-amber-500")} />

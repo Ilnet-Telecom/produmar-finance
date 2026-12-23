@@ -91,26 +91,22 @@ function revalidar(gincanaId?: string) {
 // A GINCANA E OS PARTICIPANTES
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A gincana nova, já com os participantes (as provas entram depois). */
-export async function criarGincana(input: { nome: string; participantes: string[] }): Promise<ComId> {
-  const nome = limparNome(input.nome, 80);
-  if (!nome) return { error: "Escreva o nome da gincana." };
-
-  // nomes repetidos (mesmo com maiúscula diferente) entram uma vez só
-  const vistos = new Set<string>();
-  const nomes: string[] = [];
-  for (const bruto of input.participantes) {
-    const n = limparNome(bruto);
-    const chave = n.toLocaleLowerCase("pt-BR");
-    if (n && !vistos.has(chave)) {
-      vistos.add(chave);
-      nomes.push(n);
-    }
-  }
-  if (nomes.length === 0) return { error: "Escreva o nome de pelo menos um participante." };
-  if (nomes.length > 200) return { error: "Cabem até 200 participantes numa gincana." };
-
+/**
+ * A gincana é uma só: o conjunto das provas. O módulo abre direto nela e o que
+ * se cadastra são as provas e os participantes. Se ainda não existe (ou se foi
+ * recomeçada do zero), nasce aqui, vazia.
+ */
+export async function aGincana(): Promise<ComId> {
   const supabase = createClient();
+  const { data: existente, error: errE } = await supabase
+    .from("gincanas")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (errE) return { error: erroDaGincana(errE) };
+  if (existente) return { ok: true, id: existente.id as string };
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -118,22 +114,11 @@ export async function criarGincana(input: { nome: string; participantes: string[
 
   const { data: g, error } = await supabase
     .from("gincanas")
-    .insert({ nome, created_by: user.id })
+    .insert({ nome: "Gincana", created_by: user.id })
     .select("id")
     .single();
-  if (error || !g) return { error: erroDaGincana(error ?? { message: "Não foi possível criar a gincana" }) };
-
-  const { error: errP } = await supabase
-    .from("gincana_participantes")
-    .insert(nomes.map((n, i) => ({ gincana_id: g.id, nome: n, ordem: i + 1 })));
-  if (errP) {
-    // sem participantes a gincana não serve: desfaz para não ficar pela metade
-    await supabase.from("gincanas").delete().eq("id", g.id);
-    return { error: erroDaGincana(errP) };
-  }
-
-  revalidar();
-  return { ok: true, id: g.id };
+  if (error || !g) return { error: erroDaGincana(error ?? { message: "Não foi possível abrir a gincana" }) };
+  return { ok: true, id: g.id as string };
 }
 
 /** Mais um participante. Nos leilões, a carteira dele já começa cheia. */

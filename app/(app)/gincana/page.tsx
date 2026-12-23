@@ -1,27 +1,24 @@
-import { createClient } from "@/lib/supabase/server";
-import { GincanasClient, type GincanaDaLista } from "@/components/gincana/gincanas-client";
+import { GincanaClient } from "@/components/gincana/gincana-client";
+import { aGincana, estadoDaGincana } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GINCANA — a lista das gincanas e o botão de criar uma nova (migrations 164
- * e 165). Cada gincana abre com o placar, as provas e os participantes.
+ * GINCANA (migrations 164 e 165) — a gincana é o conjunto das provas, então o
+ * módulo abre direto nela: as provas (com pontos ou o leilão), o placar e os
+ * participantes com a carteira de cada um.
  */
 export default async function GincanaPage() {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("gincanas")
-    .select("id, nome, created_at, gincana_participantes(count), gincana_provas(count)")
-    .order("created_at", { ascending: false });
-
-  const contar = (v: unknown) => (v as { count: number }[] | null)?.[0]?.count ?? 0;
-  const gincanas: GincanaDaLista[] = (data ?? []).map((g) => ({
-    id: g.id as string,
-    nome: g.nome as string,
-    created_at: g.created_at as string,
-    participantes: contar(g.gincana_participantes),
-    provas: contar(g.gincana_provas),
-  }));
-
-  return <GincanasClient gincanas={gincanas} migrationPendente={!!error} />;
+  const g = await aGincana();
+  const estado = "error" in g ? g : await estadoDaGincana(g.id);
+  if ("error" in estado) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-400">
+          {estado.error}
+        </p>
+      </div>
+    );
+  }
+  return <GincanaClient inicial={estado} />;
 }

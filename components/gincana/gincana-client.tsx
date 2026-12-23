@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, Medal, Plus, QrCode, Trash2, Trophy, UserPlus } from "lucide-react";
+import { ChevronRight, Medal, Plus, QrCode, Trash2, Trophy, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,7 +53,6 @@ const COR_DA_POSICAO: Record<number, string> = {
 };
 
 export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
-  const router = useRouter();
   const gincanaId = inicial.gincana.id;
   const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaGincana(gincanaId));
   const [novaProva, setNovaProva] = useState(false);
@@ -72,10 +70,10 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
     return s;
   }, [pontos]);
 
-  function apagarTudo() {
+  function recomecar() {
     if (
       !confirm(
-        `Apagar a gincana "${gincana.nome}" inteira? Somem os participantes, as provas, os pontos e o caixa dos leilões. Não tem volta.`
+        "Recomeçar a gincana do zero? Somem todas as provas, os participantes, os pontos e o caixa dos leilões. Não tem volta."
       )
     )
       return;
@@ -85,24 +83,74 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         setErro(falha);
         return;
       }
-      router.push("/gincana");
+      // navegação inteira: a tela abre a gincana nova, vazia
+      window.location.assign("/gincana");
     });
   }
+
+  const listaDeProvas = (
+    <section className="space-y-2">
+      <h2 className="font-semibold text-slate-800 dark:text-slate-100">Provas</h2>
+      {provas.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+          <Trophy className="mx-auto h-9 w-9 text-fuchsia-600" />
+          <p className="mt-2 font-semibold text-slate-800 dark:text-slate-100">Nenhuma prova ainda</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Cadastre as provas da gincana: provas com pontos e o leilão com dinheiro de brincadeira.
+          </p>
+          <Button onClick={() => setNovaProva(true)} className="mt-3 h-11">
+            <Plus className="h-4 w-4" /> Nova prova
+          </Button>
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {provas.map((p, i) => {
+            const { rotulo, Icone } = TIPOS_DE_PROVA[p.tipo];
+            const leilao = p.tipo === "leilao";
+            return (
+              <li key={p.id}>
+                <Link
+                  href={`/gincana/${gincana.id}/prova/${p.id}`}
+                  className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800/60"
+                >
+                  <span
+                    className={cn(
+                      "flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl",
+                      leilao
+                        ? "bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400"
+                        : "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+                    )}
+                  >
+                    <Icone className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">
+                      {i + 1}. {p.nome}
+                    </span>
+                    <span className="block text-sm text-slate-500 dark:text-slate-400">
+                      {rotulo}
+                      {leilao && p.valor_inicial != null && <> · {formatBRL(p.valor_inicial)} cada</>}
+                      {provasComPontos.has(p.id) && <> · pontos lançados</>}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-400" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <Link
-            href="/gincana"
-            className="mb-1 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
-          >
-            <ArrowLeft className="h-4 w-4" /> Gincanas
-          </Link>
-          <h1 className="truncate text-xl font-medium text-produmar-800 dark:text-slate-100">{gincana.nome}</h1>
+          <h1 className="text-xl font-medium text-produmar-800 dark:text-slate-100">Gincana</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            {participantes.length} {participantes.length === 1 ? "participante" : "participantes"} ·{" "}
-            {provas.length} {provas.length === 1 ? "prova" : "provas"}
+            {provas.length} {provas.length === 1 ? "prova" : "provas"} · {participantes.length}{" "}
+            {participantes.length === 1 ? "participante" : "participantes"}
           </p>
         </div>
         <Button onClick={() => setNovaProva(true)} className="h-12 bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800">
@@ -112,6 +160,8 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
 
       <AvisoSemRede semRede={semRede} />
       <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
+
+      {listaDeProvas}
 
       {/* O placar */}
       <section className="space-y-2">
@@ -148,59 +198,6 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         )}
       </section>
 
-      {/* As provas */}
-      <section className="space-y-2">
-        <h2 className="font-semibold text-slate-800 dark:text-slate-100">Provas</h2>
-        {provas.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Nenhuma prova ainda. Toque em “Nova prova” — pode ser uma prova com pontos ou o leilão
-              com dinheiro de brincadeira.
-            </p>
-            <Button onClick={() => setNovaProva(true)} className="mt-3 h-11">
-              <Plus className="h-4 w-4" /> Nova prova
-            </Button>
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {provas.map((p, i) => {
-              const { rotulo, Icone } = TIPOS_DE_PROVA[p.tipo];
-              const leilao = p.tipo === "leilao";
-              return (
-                <li key={p.id}>
-                  <Link
-                    href={`/gincana/${gincana.id}/prova/${p.id}`}
-                    className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800/60"
-                  >
-                    <span
-                      className={cn(
-                        "flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl",
-                        leilao
-                          ? "bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400"
-                          : "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
-                      )}
-                    >
-                      <Icone className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">
-                        {i + 1}. {p.nome}
-                      </span>
-                      <span className="block text-sm text-slate-500 dark:text-slate-400">
-                        {rotulo}
-                        {leilao && p.valor_inicial != null && <> · {formatBRL(p.valor_inicial)} cada</>}
-                        {provasComPontos.has(p.id) && <> · pontos lançados</>}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-400" />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
       {/* Os participantes e a carteira de cada um */}
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -213,7 +210,12 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
           A carteira no celular serve para pagar o que arrematar nos leilões. Toque em “Carteira” e
           peça para a pessoa apontar a câmera para o QR.
         </p>
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+        {participantes.length === 0 && (
+          <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            Nenhum participante ainda. Toque em “Incluir” para cadastrar cada pessoa ou equipe.
+          </p>
+        )}
+        <ul className={cn("divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900", participantes.length === 0 && "hidden")}>
           {participantes.map((p) => (
             <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
               <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
@@ -232,11 +234,11 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
       <div className="pt-4">
         <button
           type="button"
-          onClick={apagarTudo}
+          onClick={recomecar}
           disabled={isPending}
           className="inline-flex items-center gap-1.5 text-sm text-red-600 underline-offset-2 hover:underline dark:text-red-400"
         >
-          <Trash2 className="h-4 w-4" /> Apagar esta gincana
+          <Trash2 className="h-4 w-4" /> Recomeçar a gincana do zero
         </button>
       </div>
 
