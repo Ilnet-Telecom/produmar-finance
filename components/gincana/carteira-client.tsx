@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Gavel, Loader2, Wallet, XCircle } from "lucide-react";
+import { CheckCircle2, Gavel, Loader2, Trophy, Wallet, XCircle } from "lucide-react";
 import { actionError } from "@/lib/action-result";
 import { cn, formatBRL } from "@/lib/utils";
 import {
@@ -11,9 +11,9 @@ import {
 } from "@/app/carteira/[token]/actions";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A CARTEIRA NO CELULAR DO PARTICIPANTE (migration 164)
+// A CARTEIRA NO CELULAR DO PARTICIPANTE (migrations 164 e 165)
 // ─────────────────────────────────────────────────────────────────────────────
-// O saldo grande no topo. Quando o leiloeiro lança um item arrematado, a
+// O saldo grande no topo (um por leilão da gincana). Quando o leiloeiro lança um item arrematado, a
 // cobrança aparece aqui sozinha (a tela se atualiza a cada poucos segundos) e
 // o participante paga com dois toques: "Pagar" e "Confirmar".
 // ─────────────────────────────────────────────────────────────────────────────
@@ -112,9 +112,12 @@ export function CarteiraClient({
 
   const pendentes = estado.cobrancas.filter((c) => c.situacao === "pendente");
   const historico = estado.cobrancas.filter((c) => c.situacao !== "pendente");
-  const gasto = estado.cobrancas
-    .filter((c) => c.situacao === "paga")
-    .reduce((s, c) => s + c.valor, 0);
+  const leilaoDe = new Map(estado.leiloes.map((l) => [l.id, l]));
+  const variosLeiloes = estado.leiloes.length > 1;
+  const gastoNo = (provaId: string) =>
+    estado.cobrancas
+      .filter((c) => c.prova_id === provaId && c.situacao === "paga")
+      .reduce((s, c) => s + c.valor, 0);
 
   return (
     <main className="min-h-[100dvh] bg-slate-50 pb-10 dark:bg-slate-950">
@@ -126,19 +129,46 @@ export function CarteiraClient({
         <div className="mx-auto max-w-md">
           <p className="text-sm font-semibold text-fuchsia-100">{estado.gincana}</p>
           <h1 className="mt-1 text-2xl font-bold leading-tight">Olá, {estado.nome}</h1>
-          <div className="mt-6 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
-            <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
-              <Wallet className="h-4 w-4" /> Seu saldo
+          {estado.leiloes.length === 0 ? (
+            <div className="mt-6 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
+              <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
+                <Wallet className="h-4 w-4" /> Sua carteira
+              </p>
+              <p className="mt-2 text-base font-semibold">
+                O dinheiro de brincadeira aparece aqui quando o leilão começar.
+              </p>
+            </div>
+          ) : (
+            estado.leiloes.map((l) => {
+              const gasto = gastoNo(l.id);
+              return (
+                <div key={l.id} className="mt-5 rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
+                  <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
+                    <Wallet className="h-4 w-4" /> {variosLeiloes ? `Saldo — ${l.nome}` : "Seu saldo"}
+                  </p>
+                  <p
+                    className={cn(
+                      "mt-1 font-extrabold leading-none tabular-nums tracking-tight",
+                      variosLeiloes ? "text-[34px]" : "text-[44px]"
+                    )}
+                  >
+                    {formatBRL(l.saldo)}
+                  </p>
+                  <p className="mt-3 text-sm text-fuchsia-100">
+                    Começou com {formatBRL(l.valorInicial)}
+                    {gasto > 0 && <> · já gastou {formatBRL(gasto)}</>}
+                  </p>
+                  <p className="mt-1 text-xs font-bold text-fuchsia-200">DINHEIRO DE BRINCADEIRA · SEM VALOR</p>
+                </div>
+              );
+            })
+          )}
+          {estado.pontos !== 0 && (
+            <p className="mt-3 flex items-center gap-2 text-base font-semibold text-fuchsia-50">
+              <Trophy className="h-5 w-5" /> Seus pontos na gincana:{" "}
+              <span className="tabular-nums">{estado.pontos.toLocaleString("pt-BR")}</span>
             </p>
-            <p className="mt-1 text-[44px] font-extrabold leading-none tabular-nums tracking-tight">
-              {formatBRL(estado.saldo)}
-            </p>
-            <p className="mt-3 text-sm text-fuchsia-100">
-              Começou com {formatBRL(estado.valorInicial)}
-              {gasto > 0 && <> · já gastou {formatBRL(gasto)}</>}
-            </p>
-            <p className="mt-1 text-xs font-bold text-fuchsia-200">DINHEIRO DE BRINCADEIRA · SEM VALOR</p>
-          </div>
+          )}
           {semRede && (
             <p className="mt-3 rounded-xl bg-amber-400 px-3 py-2 text-sm font-semibold text-amber-950">
               Sem conexão agora — o saldo pode estar desatualizado.
@@ -176,14 +206,17 @@ export function CarteiraClient({
             {pendentes.map((c) => {
               const naConfirmacao = confirmando === c.id;
               const esteVai = pagando === c.id;
-              const semSaldo = c.valor > estado.saldo;
+              const leilao = leilaoDe.get(c.prova_id);
+              const saldoDoLeilao = leilao?.saldo ?? 0;
+              const semSaldo = c.valor > saldoDoLeilao;
               return (
                 <div
                   key={c.id}
                   className="rounded-3xl border-2 border-amber-400 bg-white p-5 shadow-sm dark:bg-slate-900"
                 >
                   <p className="flex items-center gap-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
-                    <Gavel className="h-4 w-4" /> Item arrematado · {horaDe(c.created_at)}
+                    <Gavel className="h-4 w-4" /> {variosLeiloes && leilao ? leilao.nome : "Item arrematado"} ·{" "}
+                    {horaDe(c.created_at)}
                   </p>
                   <p className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-50 break-words">{c.item}</p>
                   <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900 dark:text-slate-50">
@@ -198,7 +231,7 @@ export function CarteiraClient({
                     <div className="mt-4 space-y-2">
                       <p className="text-base text-slate-700 dark:text-slate-200">
                         Pagar {formatBRL(c.valor)} ao caixa? Vai ficar{" "}
-                        <b>{formatBRL(estado.saldo - c.valor)}</b> na carteira.
+                        <b>{formatBRL(saldoDoLeilao - c.valor)}</b> na carteira.
                       </p>
                       <div className="flex gap-2">
                         <button

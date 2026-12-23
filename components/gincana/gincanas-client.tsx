@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { AlertTriangle, ChevronRight, Gavel, Plus, Users } from "lucide-react";
+import { AlertTriangle, ChevronRight, Flag, Plus, Trophy, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,15 +19,15 @@ import {
 } from "@/components/ui/passo-a-passo";
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
-import { cn, formatBRL, formatDate, parseMoney } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { criarGincana } from "@/app/(app)/gincana/actions";
 
 export interface GincanaDaLista {
   id: string;
   nome: string;
-  valor_inicial: number;
   created_at: string;
   participantes: number;
+  provas: number;
 }
 
 /** Um nome por linha (também aceita vírgula ou ponto e vírgula). */
@@ -53,7 +53,7 @@ export function GincanasClient({
         <div>
           <h1 className="text-xl font-medium text-produmar-800 dark:text-slate-100">Gincana</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Leilão com dinheiro de brincadeira: você cobra no caixa, o participante paga pelo celular
+            Várias provas e o placar: provas com pontos e o leilão com dinheiro de brincadeira no celular
           </p>
         </div>
         {!migrationPendente && (
@@ -67,17 +67,17 @@ export function GincanasClient({
       {migrationPendente && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-400">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-          <span>Rode a migration 164 no Supabase para a gincana funcionar.</span>
+          <span>Rode as migrations 164 e 165 no Supabase para a gincana funcionar.</span>
         </p>
       )}
 
       {!migrationPendente && gincanas.length === 0 && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-slate-900">
-          <Gavel className="mx-auto h-10 w-10 text-fuchsia-600 dark:text-fuchsia-400" />
+          <Trophy className="mx-auto h-10 w-10 text-fuchsia-600 dark:text-fuchsia-400" />
           <p className="mt-2 font-semibold text-slate-800 dark:text-slate-100">Nenhuma gincana ainda</p>
           <p className="mx-auto max-w-sm text-sm text-slate-500 dark:text-slate-400">
-            Crie a gincana com o nome dos participantes. Cada um ganha uma carteira no celular com o
-            mesmo valor para gastar no leilão.
+            Crie a gincana com o nome dos participantes (pessoas ou equipes). Depois inclua as provas:
+            provas com pontos e o leilão com dinheiro de brincadeira.
           </p>
           <Button onClick={() => setNova(true)} className="mt-4 h-11">
             <Plus className="h-4 w-4" /> Nova gincana
@@ -93,7 +93,7 @@ export function GincanasClient({
             className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800/60"
           >
             <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400">
-              <Gavel className="h-5 w-5" />
+              <Trophy className="h-5 w-5" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{g.nome}</span>
@@ -102,7 +102,9 @@ export function GincanasClient({
                   <Users className="h-3.5 w-3.5" /> {g.participantes}{" "}
                   {g.participantes === 1 ? "participante" : "participantes"}
                 </span>
-                <span>{formatBRL(g.valor_inicial)} cada</span>
+                <span className="inline-flex items-center gap-1">
+                  <Flag className="h-3.5 w-3.5" /> {g.provas} {g.provas === 1 ? "prova" : "provas"}
+                </span>
                 <span>{formatDate(g.created_at)}</span>
               </span>
             </span>
@@ -116,7 +118,7 @@ export function GincanasClient({
   );
 }
 
-type Campo = "nome" | "valor" | "participantes";
+type Campo = "nome" | "participantes";
 type Dados = Record<Campo, string>;
 
 const PASSOS: PassoDef<Campo>[] = [
@@ -127,14 +129,6 @@ const PASSOS: PassoDef<Campo>[] = [
     tipo: "texto",
     obrigatorio: true,
     placeholder: "ex: Gincana de fim de ano",
-  },
-  {
-    campo: "valor",
-    secao: "Gincana",
-    pergunta: "Quanto cada participante recebe?",
-    tipo: "dinheiro",
-    obrigatorio: true,
-    dica: "Dinheiro de brincadeira, sem valor. Todo mundo começa com o mesmo saldo.",
   },
   {
     campo: "participantes",
@@ -151,7 +145,7 @@ const PASSOS: PassoDef<Campo>[] = [
   },
 ];
 
-const VAZIO: Dados = { nome: "", valor: "2.617,00", participantes: "" };
+const VAZIO: Dados = { nome: "", participantes: "" };
 
 function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [isPending, startTransition] = useTransition();
@@ -173,14 +167,13 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
   function salvar() {
     setErro(null);
     const nomes = nomesDaLista(dados.participantes);
-    if (!dados.nome.trim() || parseMoney(dados.valor) <= 0 || nomes.length === 0) {
-      setErro("Preencha o nome, o valor e pelo menos um participante.");
+    if (!dados.nome.trim() || nomes.length === 0) {
+      setErro("Preencha o nome e pelo menos um participante.");
       return;
     }
     startTransition(async () => {
       const r = await criarGincana({
         nome: dados.nome,
-        valorInicial: parseMoney(dados.valor),
         participantes: nomes,
       });
       const falha = actionError(r);
@@ -197,7 +190,6 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
   }
 
   const nomes = nomesDaLista(dados.participantes);
-  const total = nomes.length * parseMoney(dados.valor);
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -205,7 +197,7 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
-              <Gavel className="h-4 w-4" />
+              <Trophy className="h-4 w-4" />
             </span>
             {fluxo.naRevisao ? "Revisar a gincana" : "Nova gincana"}
           </DialogTitle>
@@ -225,8 +217,7 @@ function NovaGincanaDialog({ open, onClose }: { open: boolean; onClose: () => vo
             extra={
               passo.campo === "participantes" && nomes.length > 0 ? (
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {nomes.length} {nomes.length === 1 ? "participante" : "participantes"} ·{" "}
-                  {formatBRL(total)} em carteiras
+                  {nomes.length} {nomes.length === 1 ? "participante" : "participantes"}
                 </p>
               ) : undefined
             }

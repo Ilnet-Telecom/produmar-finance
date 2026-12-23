@@ -3,17 +3,21 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * A CARTEIRA DO PARTICIPANTE DA GINCANA (migration 164) — sem login.
+ * A CARTEIRA DO PARTICIPANTE DA GINCANA (migrations 164 e 165) — sem login.
  *
  * Quem abre é o celular do participante, pelo link pessoal. A chave do link
  * (token) é conferida no banco a cada chamada: sem ela certa não se vê nem se
  * paga nada, e uma carteira nunca enxerga a de outro participante.
+ *
+ * O link vale para a gincana inteira. Cada LEILÃO da gincana tem o seu saldo:
+ * o valor inicial do leilão menos o que o participante já pagou nele.
  */
 
 const TOKEN = /^[0-9a-f]{32}$/;
 
 export interface CobrancaDaCarteira {
   id: string;
+  prova_id: string;
   item: string;
   valor: number;
   situacao: "pendente" | "paga" | "cancelada";
@@ -22,15 +26,23 @@ export interface CobrancaDaCarteira {
   created_at: string;
 }
 
+export interface LeilaoDaCarteira {
+  id: string;
+  nome: string;
+  valorInicial: number;
+  saldo: number;
+}
+
 export interface EstadoDaCarteira {
   gincana: string;
   nome: string;
-  saldo: number;
-  valorInicial: number;
+  leiloes: LeilaoDaCarteira[];
   cobrancas: CobrancaDaCarteira[];
+  /** A soma dos pontos do participante em todas as provas. */
+  pontos: number;
 }
 
-type Participante = { id: string; nome: string; saldo: number; gincana_id: string };
+type Participante = { id: string; nome: string; gincana_id: string };
 
 async function participanteDoLink(
   admin: ReturnType<typeof createAdminClient>,
@@ -39,13 +51,13 @@ async function participanteDoLink(
   if (!TOKEN.test(token)) return null;
   const { data } = await admin
     .from("gincana_participantes")
-    .select("id, nome, saldo, gincana_id")
+    .select("id, nome, gincana_id")
     .eq("token", token)
     .maybeSingle();
   return (data as Participante | null) ?? null;
 }
 
-/** Saldo e cobranças da carteira — a tela pede de novo a cada poucos segundos. */
+/** Saldos e cobranças da carteira — a tela pede de novo a cada poucos segundos. */
 export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira | { error: string }> {
   let admin;
   try {
@@ -56,22 +68,45 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
   const p = await participanteDoLink(admin, token);
   if (!p) return { error: "Link de carteira inválido. Peça o seu link ao leiloeiro." };
 
-  const [gRes, cRes] = await Promise.all([
-    admin.from("gincanas").select("nome, valor_inicial").eq("id", p.gincana_id).single(),
+  const [gRes, provRes, cRes, ptsRes] = await Promise.all([
+    admin.from("gincanas").select("nome").eq("id", p.gincana_id).single(),
+    admin
+      .from("gincana_provas")
+      .select("id, nome, valor_inicial")
+      .eq("gincana_id", p.gincana_id)
+      .eq("tipo", "leilao")
+      .order("ordem")
+      .order("created_at"),
     admin
       .from("gincana_cobrancas")
-      .select("id, item, valor, situacao, pago_pelo, pago_em, created_at")
+      .select("id, prova_id, item, valor, situacao, pago_pelo, pago_em, created_at")
       .eq("participante_id", p.id)
       .order("created_at", { ascending: false }),
+    admin.from("gincana_pontos").select("pontos").eq("participante_id", p.id),
   ]);
-  if (gRes.error || !gRes.data) return { error: "Não foi possível ler a carteira. Tente de novo." };
+  if (gRes.error || !gRes.data || provRes.error || cRes.error)
+    return { error: "Não foi possível ler a carteira. Tente de novo." };
+
+  const cobrancas = ((cRes.data ?? []) as CobrancaDaCarteira[]).map((c) => ({ ...c, valor: Number(c.valor) }));
+  const leiloes: LeilaoDaCarteira[] = (provRes.data ?? []).map((l) => {
+    const valorInicial = Number(l.valor_inicial);
+    const pago = cobrancas
+      .filter((c) => c.prova_id === l.id && c.situacao === "paga")
+      .reduce((s, c) => s + c.valor, 0);
+    return {
+      id: l.id as string,
+      nome: l.nome as string,
+      valorInicial,
+      saldo: Math.round((valorInicial - pago) * 100) / 100,
+    };
+  });
 
   return {
     gincana: gRes.data.nome as string,
     nome: p.nome,
-    saldo: Number(p.saldo),
-    valorInicial: Number(gRes.data.valor_inicial),
-    cobrancas: ((cRes.data ?? []) as CobrancaDaCarteira[]).map((c) => ({ ...c, valor: Number(c.valor) })),
+    leiloes,
+    cobrancas,
+    pontos: (ptsRes.data ?? []).reduce((s, x) => s + Number(x.pontos), 0),
   };
 }
 

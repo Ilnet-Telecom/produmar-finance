@@ -1,25 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import QRCode from "qrcode";
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  Gavel,
-  Hourglass,
-  Loader2,
-  Plus,
-  QrCode,
-  Share2,
-  Trash2,
-  UserPlus,
-  Users,
-  Wallet,
-  X,
-} from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { Check, Gavel, Hourglass, Loader2, QrCode, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,78 +20,48 @@ import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugue
 import { actionError } from "@/lib/action-result";
 import { cn, formatBRL, parseMoney } from "@/lib/utils";
 import {
-  adicionarParticipante,
-  apagarGincana,
   cancelarCobranca,
   cobrarItem,
-  estadoDaGincana,
   receberNoCaixa,
-  removerParticipante,
-  type EstadoDaGincana,
+  type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
 import type { GincanaCobranca, GincanaParticipante } from "@/lib/types";
+import { AvisoDeErro, CarteiraDialog } from "./compartilhado";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// O CAIXA DO LEILOEIRO (migration 164)
+// O CAIXA DO LEILOEIRO — a prova de leilão da gincana (migrations 164 e 165)
 // ─────────────────────────────────────────────────────────────────────────────
 // "Cobrar item" lança o arremate: o item, quem arrematou e o valor. A cobrança
-// aparece no celular do participante, que paga pela carteira. Esta tela se
+// aparece no celular do participante, que paga pela carteira. A tela se
 // atualiza sozinha a cada poucos segundos: o que foi pago sai de "Aguardando"
 // e entra no caixa. Celular sem bateria? "Receber no caixa" dá a baixa daqui.
+//
+// O saldo de cada um é deste leilão: o valor inicial menos o que já pagou.
 // ─────────────────────────────────────────────────────────────────────────────
-
-const INTERVALO_MS = 3000;
 
 function horaDe(iso: string): string {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
-function linkDaCarteira(token: string): string {
-  return `${window.location.origin}/carteira/${token}`;
+function centavos(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
-export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
-  const router = useRouter();
-  const [estado, setEstado] = useState<EstadoDaGincana>(inicial);
-  const [semRede, setSemRede] = useState(false);
+export function LeilaoCaixa({
+  estado,
+  atualizar,
+}: {
+  estado: EstadoDaProva;
+  atualizar: () => Promise<void>;
+}) {
   const [cobrar, setCobrar] = useState<string | null>(null); // id do participante já escolhido, ou ""
-  const [novoParticipante, setNovoParticipante] = useState(false);
   const [carteira, setCarteira] = useState<GincanaParticipante | null>(null);
   const [acao, setAcao] = useState<{ id: string; tipo: "receber" | "cancelar" } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const ocupado = useRef(false);
-  const gincanaId = inicial.gincana.id;
 
-  const atualizar = useCallback(async () => {
-    if (ocupado.current) return;
-    ocupado.current = true;
-    try {
-      const r = await estadoDaGincana(gincanaId);
-      if (r && !("error" in r)) {
-        setEstado(r);
-        setSemRede(false);
-      } else setSemRede(true);
-    } catch {
-      setSemRede(true);
-    } finally {
-      ocupado.current = false;
-    }
-  }, [gincanaId]);
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") atualizar();
-    }, INTERVALO_MS);
-    const aoVoltar = () => document.visibilityState === "visible" && atualizar();
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, [atualizar]);
-
-  const { gincana, participantes, cobrancas } = estado;
+  const { prova, participantes, cobrancas } = estado;
+  const valorInicial = Number(prova.valor_inicial ?? 0);
   const nomeDe = useMemo(() => {
     const m = new Map(participantes.map((p) => [p.id, p.nome]));
     return (id: string) => m.get(id) ?? "—";
@@ -119,15 +71,23 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
   const pagas = cobrancas.filter((c) => c.situacao === "paga");
   const recebido = pagas.reduce((s, c) => s + Number(c.valor), 0);
   const aguardando = pendentes.reduce((s, c) => s + Number(c.valor), 0);
-  const nasCarteiras = participantes.reduce((s, p) => s + Number(p.saldo), 0);
 
-  /** O que cada um ainda pode gastar: o saldo menos o já cobrado e não pago. */
-  const livreDe = useMemo(() => {
+  /** O saldo (inicial − pago) e o livre (saldo − cobrado e não pago) de cada um. */
+  const carteiraDe = useMemo(() => {
+    const pago = new Map<string, number>();
     const cobrado = new Map<string, number>();
-    for (const c of pendentes)
-      cobrado.set(c.participante_id, (cobrado.get(c.participante_id) ?? 0) + Number(c.valor));
-    return (p: GincanaParticipante) => Math.round((Number(p.saldo) - (cobrado.get(p.id) ?? 0)) * 100) / 100;
-  }, [pendentes]);
+    for (const c of cobrancas) {
+      if (c.situacao === "paga") pago.set(c.participante_id, (pago.get(c.participante_id) ?? 0) + Number(c.valor));
+      if (c.situacao === "pendente")
+        cobrado.set(c.participante_id, (cobrado.get(c.participante_id) ?? 0) + Number(c.valor));
+    }
+    return (p: GincanaParticipante) => {
+      const saldo = centavos(valorInicial - (pago.get(p.id) ?? 0));
+      return { saldo, livre: centavos(saldo - (cobrado.get(p.id) ?? 0)) };
+    };
+  }, [cobrancas, valorInicial]);
+  const livreDe = (p: GincanaParticipante) => carteiraDe(p).livre;
+  const nasCarteiras = participantes.reduce((s, p) => s + carteiraDe(p).saldo, 0);
 
   function executar(c: GincanaCobranca, tipo: "receber" | "cancelar") {
     setErro(null);
@@ -140,61 +100,17 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
     });
   }
 
-  function apagarTudo() {
-    if (
-      !confirm(
-        `Apagar a gincana "${gincana.nome}" inteira? Somem os participantes, as carteiras e o caixa. Não tem volta.`
-      )
-    )
-      return;
-    startTransition(async () => {
-      const falha = actionError(await apagarGincana(gincana.id));
-      if (falha) {
-        setErro(falha);
-        return;
-      }
-      router.push("/gincana");
-    });
-  }
-
   return (
-    <div className="mx-auto max-w-3xl space-y-4 pb-10 animate-fade-in">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <Link
-            href="/gincana"
-            className="mb-1 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
-          >
-            <ArrowLeft className="h-4 w-4" /> Gincanas
-          </Link>
-          <h1 className="truncate text-xl font-medium text-produmar-800 dark:text-slate-100">{gincana.nome}</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {participantes.length} {participantes.length === 1 ? "participante" : "participantes"} ·{" "}
-            {formatBRL(Number(gincana.valor_inicial))} cada
-          </p>
-        </div>
-        <Button
-          onClick={() => setCobrar("")}
-          disabled={participantes.length === 0}
-          className="h-12 bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800"
-        >
-          <Gavel className="h-5 w-5" /> Cobrar item arrematado
-        </Button>
-      </div>
+    <div className="space-y-4">
+      <Button
+        onClick={() => setCobrar("")}
+        disabled={participantes.length === 0}
+        className="h-12 w-full bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800 sm:w-auto"
+      >
+        <Gavel className="h-5 w-5" /> Cobrar item arrematado
+      </Button>
 
-      {semRede && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-400">
-          Sem conexão agora — a tela pode estar desatualizada.
-        </p>
-      )}
-      {erro && (
-        <p className="flex items-start justify-between gap-2 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
-          <span>{erro}</span>
-          <button type="button" onClick={() => setErro(null)} aria-label="Fechar aviso">
-            <X className="h-4 w-4" />
-          </button>
-        </p>
-      )}
+      <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
 
       {/* O caixa em números */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -263,10 +179,7 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
                         Voltar
                       </Button>
                       <Button
-                        className={cn(
-                          "h-11 flex-[2]",
-                          acao.tipo === "cancelar" && "bg-red-600 hover:bg-red-700"
-                        )}
+                        className={cn("h-11 flex-[2]", acao.tipo === "cancelar" && "bg-red-600 hover:bg-red-700")}
                         onClick={() => executar(c, acao.tipo)}
                         disabled={isPending}
                       >
@@ -299,20 +212,15 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
         </section>
       )}
 
-      {/* Participantes e as carteiras */}
+      {/* As carteiras neste leilão */}
       <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-slate-800 dark:text-slate-100">Participantes</h2>
-          <Button variant="outline" className="h-10" onClick={() => setNovoParticipante(true)}>
-            <UserPlus className="h-4 w-4" /> Incluir
-          </Button>
-        </div>
+        <h2 className="font-semibold text-slate-800 dark:text-slate-100">Carteiras</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Toque no QR de cada um para ele abrir a carteira no celular (é só apontar a câmera).
+          Toque no nome para cobrar um item dele. “QR” abre a carteira para ele apontar a câmera do celular.
         </p>
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
           {participantes.map((p) => {
-            const livre = livreDe(p);
+            const { saldo, livre } = carteiraDe(p);
             return (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
                 <button
@@ -323,8 +231,8 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
                 >
                   <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
                   <span className="block text-sm tabular-nums text-slate-500 dark:text-slate-400">
-                    Saldo {formatBRL(Number(p.saldo))}
-                    {livre < Number(p.saldo) && <> · livre {formatBRL(livre)}</>}
+                    Saldo {formatBRL(saldo)}
+                    {livre < saldo && <> · livre {formatBRL(livre)}</>}
                   </span>
                 </button>
                 <button
@@ -332,7 +240,7 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
                   onClick={() => setCarteira(p)}
                   className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-fuchsia-200 px-3 text-sm font-semibold text-fuchsia-700 hover:bg-fuchsia-50 dark:border-fuchsia-900/50 dark:text-fuchsia-300 dark:hover:bg-fuchsia-950/30"
                 >
-                  <QrCode className="h-4 w-4" /> Carteira
+                  <QrCode className="h-4 w-4" /> QR
                 </button>
               </li>
             );
@@ -367,36 +275,19 @@ export function LeilaoClient({ inicial }: { inicial: EstadoDaGincana }) {
         )}
       </section>
 
-      <div className="pt-4">
-        <button
-          type="button"
-          onClick={apagarTudo}
-          disabled={isPending}
-          className="inline-flex items-center gap-1.5 text-sm text-red-600 underline-offset-2 hover:underline dark:text-red-400"
-        >
-          <Trash2 className="h-4 w-4" /> Apagar esta gincana
-        </button>
-      </div>
-
       <CobrarDialog
         aberto={cobrar !== null}
         participanteInicial={cobrar ?? ""}
-        gincanaId={gincana.id}
+        provaId={prova.id}
         participantes={participantes}
         livreDe={livreDe}
         onClose={() => setCobrar(null)}
         onFeito={atualizar}
       />
-      <NovoParticipanteDialog
-        aberto={novoParticipante}
-        gincanaId={gincana.id}
-        valor={Number(gincana.valor_inicial)}
-        onClose={() => setNovoParticipante(false)}
-        onFeito={atualizar}
-      />
       <CarteiraDialog
         participante={carteira}
-        temCobranca={!!carteira && cobrancas.some((c) => c.participante_id === carteira.id && c.situacao !== "cancelada")}
+        podeTirar={false}
+        rodape={carteira ? `Saldo neste leilão: ${formatBRL(carteiraDe(carteira).saldo)}` : undefined}
         onClose={() => setCarteira(null)}
         onFeito={atualizar}
       />
@@ -414,7 +305,7 @@ type DadosCobrar = Record<CampoCobrar, string>;
 function CobrarDialog({
   aberto,
   participanteInicial,
-  gincanaId,
+  provaId,
   participantes,
   livreDe,
   onClose,
@@ -422,7 +313,7 @@ function CobrarDialog({
 }: {
   aberto: boolean;
   participanteInicial: string;
-  gincanaId: string;
+  provaId: string;
   participantes: GincanaParticipante[];
   livreDe: (p: GincanaParticipante) => number;
   onClose: () => void;
@@ -515,7 +406,7 @@ function CobrarDialog({
     }
     startTransition(async () => {
       const falha = actionError(
-        await cobrarItem({ gincanaId, participanteId: escolhido.id, item: dados.item, valor })
+        await cobrarItem({ provaId, participanteId: escolhido.id, item: dados.item, valor })
       );
       if (falha) {
         setErro(falha);
@@ -605,248 +496,6 @@ function CobrarDialog({
                 {isPending ? "Cobrando..." : `Cobrar ${valor > 0 ? formatBRL(valor) : ""}`}
               </Button>
             </DialogFooter>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// INCLUIR PARTICIPANTE — só o nome; a carteira já nasce com o valor da gincana
-// ─────────────────────────────────────────────────────────────────────────────
-
-type CampoNovo = "nome";
-const PASSOS_NOVO: PassoDef<CampoNovo>[] = [
-  {
-    campo: "nome",
-    secao: "Participante",
-    pergunta: "Nome do participante",
-    tipo: "texto",
-    obrigatorio: true,
-    placeholder: "ex: Maria ou Equipe Azul",
-  },
-];
-
-function NovoParticipanteDialog({
-  aberto,
-  gincanaId,
-  valor,
-  onClose,
-  onFeito,
-}: {
-  aberto: boolean;
-  gincanaId: string;
-  valor: number;
-  onClose: () => void;
-  onFeito: () => Promise<void>;
-}) {
-  const [isPending, startTransition] = useTransition();
-  const [erro, setErro] = useState<string | null>(null);
-  const [dados, setDados] = useState<Record<CampoNovo, string>>({ nome: "" });
-
-  useEffect(() => {
-    if (!aberto) return;
-    setDados({ nome: "" });
-    setErro(null);
-  }, [aberto]);
-
-  const fluxo = usePassoAPasso(PASSOS_NOVO, dados, aberto, false);
-  const { passo, passos, idx } = fluxo;
-
-  function salvar() {
-    setErro(null);
-    startTransition(async () => {
-      const falha = actionError(await adicionarParticipante(gincanaId, dados.nome));
-      if (falha) {
-        setErro(falha);
-        return;
-      }
-      onClose();
-      await onFeito();
-    });
-  }
-
-  return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
-              <Plus className="h-4 w-4" />
-            </span>
-            Incluir participante
-          </DialogTitle>
-        </DialogHeader>
-        {passo ? (
-          <PerguntaDoPasso
-            passo={passo}
-            idx={idx}
-            total={passos.length}
-            valor={dados[passo.campo]}
-            onMudar={(v) => setDados({ nome: v })}
-            onAvancar={fluxo.avancar}
-            onVoltar={fluxo.voltar}
-            onRevisao={fluxo.irParaRevisao}
-            daRevisao={fluxo.daRevisao}
-            rodape={`A carteira começa com ${formatBRL(valor)}.`}
-          />
-        ) : (
-          <div className="space-y-4">
-            <RevisaoDosPassos
-              passos={passos}
-              dados={dados}
-              onEditar={fluxo.editar}
-              avisoEmBranco="Toque para corrigir."
-            />
-            {erro && (
-              <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
-                {erro}
-              </p>
-            )}
-            <DialogFooter className={STICKY_FOOTER}>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={fluxo.voltar}
-                disabled={isPending}
-                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
-              >
-                Voltar
-              </Button>
-              <Button
-                type="button"
-                onClick={salvar}
-                disabled={isPending || fluxo.faltando.length > 0}
-                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
-              >
-                {isPending ? "Incluindo..." : "Incluir"}
-              </Button>
-            </DialogFooter>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// A CARTEIRA DE UM PARTICIPANTE — o QR e o link para abrir no celular dele
-// ─────────────────────────────────────────────────────────────────────────────
-
-function CarteiraDialog({
-  participante,
-  temCobranca,
-  onClose,
-  onFeito,
-}: {
-  participante: GincanaParticipante | null;
-  temCobranca: boolean;
-  onClose: () => void;
-  onFeito: () => Promise<void>;
-}) {
-  const [qr, setQr] = useState<string | null>(null);
-  const [copiado, setCopiado] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const link = participante ? linkDaCarteira(participante.token) : "";
-
-  useEffect(() => {
-    setCopiado(false);
-    setErro(null);
-    setQr(null);
-    if (!link) return;
-    QRCode.toDataURL(link, { margin: 1, width: 560, errorCorrectionLevel: "M" })
-      .then(setQr)
-      .catch(() => setQr(null));
-  }, [link]);
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopiado(true);
-    } catch {
-      setErro("Não deu para copiar. Segure o dedo no link para copiar.");
-    }
-  }
-
-  async function compartilhar() {
-    if (!participante) return;
-    const texto = `${participante.nome}, esta é a sua carteira da gincana (dinheiro de brincadeira): ${link}`;
-    try {
-      if (navigator.share) await navigator.share({ title: "Carteira da gincana", text: texto });
-      else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank");
-    } catch {
-      /* fechou o compartilhar */
-    }
-  }
-
-  function remover() {
-    if (!participante) return;
-    if (!confirm(`Tirar ${participante.nome} da gincana?`)) return;
-    startTransition(async () => {
-      const falha = actionError(await removerParticipante(participante.id));
-      if (falha) {
-        setErro(falha);
-        return;
-      }
-      onClose();
-      await onFeito();
-    });
-  }
-
-  return (
-    <Dialog open={!!participante} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-sm max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="dark:text-slate-100">Carteira de {participante?.nome}</DialogTitle>
-        </DialogHeader>
-        {participante && (
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              Peça para {participante.nome} apontar a câmera do celular para o QR. A carteira abre sem
-              senha — quem tiver este link usa a carteira, então mande só para ele.
-            </p>
-            <div className="mx-auto aspect-square w-full max-w-[280px] rounded-2xl bg-white p-3">
-              {qr ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={qr} alt={`QR da carteira de ${participante.nome}`} className="h-full w-full" />
-              ) : (
-                <div className="flex h-full items-center justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
-                </div>
-              )}
-            </div>
-            <p className="text-center text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-              Saldo: {formatBRL(Number(participante.saldo))}
-            </p>
-            <p className="break-all rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {link}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="outline" className="h-11 flex-1" onClick={copiar}>
-                {copiado ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copiado ? "Copiado" : "Copiar link"}
-              </Button>
-              <Button className="h-11 flex-1" onClick={compartilhar}>
-                <Share2 className="h-4 w-4" /> Enviar
-              </Button>
-            </div>
-            {erro && (
-              <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
-                {erro}
-              </p>
-            )}
-            {!temCobranca && (
-              <button
-                type="button"
-                onClick={remover}
-                disabled={isPending}
-                className="inline-flex items-center gap-1.5 text-sm text-red-600 hover:underline dark:text-red-400"
-              >
-                <Trash2 className="h-4 w-4" /> Tirar da gincana
-              </button>
-            )}
           </div>
         )}
       </DialogContent>

@@ -1,0 +1,333 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Pencil, Trash2, Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  PerguntaDoPasso,
+  RevisaoDosPassos,
+  usePassoAPasso,
+  type PassoDef,
+} from "@/components/ui/passo-a-passo";
+import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
+import { actionError } from "@/lib/action-result";
+import { cn, formatBRL } from "@/lib/utils";
+import {
+  apagarProva,
+  estadoDaProva,
+  salvarPontos,
+  type EstadoDaProva,
+} from "@/app/(app)/gincana/actions";
+import type { GincanaParticipante, GincanaPonto } from "@/lib/types";
+import { AvisoDeErro, AvisoSemRede, TIPOS_DE_PROVA, formatarPontos, useAtualizacao } from "./compartilhado";
+import { LeilaoCaixa } from "./leilao-client";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UMA PROVA DA GINCANA (migration 165)
+// ─────────────────────────────────────────────────────────────────────────────
+// Prova com pontos: "Lançar pontos" pergunta, um por vez, quanto cada
+// participante fez. Leilão: o caixa do leiloeiro em cima e, se o leilão também
+// der pontos, os pontos embaixo. Os pontos entram no placar da gincana.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
+  const router = useRouter();
+  const provaId = inicial.prova.id;
+  const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaProva(provaId));
+  const [lancar, setLancar] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const { gincana, prova, participantes, pontos } = estado;
+  const leilao = prova.tipo === "leilao";
+  const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
+
+  function apagar() {
+    const oQueSome = leilao ? "os pontos e o caixa deste leilão (os pagamentos voltam para as carteiras)" : "os pontos dela";
+    if (!confirm(`Apagar a prova "${prova.nome}"? Somem ${oQueSome}. Não tem volta.`)) return;
+    startTransition(async () => {
+      const falha = actionError(await apagarProva(prova.id));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      router.push(`/gincana/${gincana.id}`);
+    });
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
+      <div className="min-w-0">
+        <Link
+          href={`/gincana/${gincana.id}`}
+          className="mb-1 inline-flex max-w-full items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
+        >
+          <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">{gincana.nome}</span>
+        </Link>
+        <h1 className="flex items-center gap-2 text-xl font-medium text-produmar-800 dark:text-slate-100">
+          <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-fuchsia-600" : "text-amber-500")} />
+          <span className="truncate">{prova.nome}</span>
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          {rotulo}
+          {leilao && prova.valor_inicial != null && <> · {formatBRL(prova.valor_inicial)} para cada participante</>}
+        </p>
+      </div>
+
+      <AvisoSemRede semRede={semRede} />
+      <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
+
+      {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
+
+      <PontosDaProva
+        participantes={participantes}
+        pontos={pontos}
+        leilao={leilao}
+        onLancar={() => setLancar(true)}
+      />
+
+      <div className="pt-4">
+        <button
+          type="button"
+          onClick={apagar}
+          disabled={isPending}
+          className="inline-flex items-center gap-1.5 text-sm text-red-600 underline-offset-2 hover:underline dark:text-red-400"
+        >
+          <Trash2 className="h-4 w-4" /> Apagar esta prova
+        </button>
+      </div>
+
+      <PontosDialog
+        aberto={lancar}
+        provaId={prova.id}
+        participantes={participantes}
+        pontos={pontos}
+        onClose={() => setLancar(false)}
+        onFeito={atualizar}
+      />
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OS PONTOS DA PROVA — a lista, do maior para o menor
+// ─────────────────────────────────────────────────────────────────────────────
+
+function PontosDaProva({
+  participantes,
+  pontos,
+  leilao,
+  onLancar,
+}: {
+  participantes: GincanaParticipante[];
+  pontos: GincanaPonto[];
+  leilao: boolean;
+  onLancar: () => void;
+}) {
+  const deCada = useMemo(() => new Map(pontos.map((p) => [p.participante_id, Number(p.pontos)])), [pontos]);
+  const lancados = pontos.length > 0;
+  const linhas = useMemo(
+    () =>
+      [...participantes].sort(
+        (a, b) => (deCada.get(b.id) ?? -Infinity) - (deCada.get(a.id) ?? -Infinity) || a.ordem - b.ordem
+      ),
+    [participantes, deCada]
+  );
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+          <Trophy className="h-5 w-5 text-amber-500" /> Pontos {leilao ? "do leilão" : "da prova"}
+        </h2>
+        <Button
+          variant={lancados || leilao ? "outline" : "default"}
+          className={cn("h-11", !lancados && !leilao && "bg-amber-500 text-white hover:bg-amber-600")}
+          onClick={onLancar}
+          disabled={participantes.length === 0}
+        >
+          <Pencil className="h-4 w-4" /> {lancados ? "Corrigir pontos" : "Lançar pontos"}
+        </Button>
+      </div>
+      {!lancados ? (
+        <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          {leilao
+            ? "Se o leilão também der pontos, lance aqui — eles entram no placar da gincana."
+            : "Quando a prova acabar, toque em “Lançar pontos”: o sistema pergunta quanto cada participante fez, um por vez."}
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+          {linhas.map((p) => {
+            const n = deCada.get(p.id);
+            return (
+              <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                <span className="min-w-0 truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
+                <span
+                  className={cn(
+                    "flex-shrink-0 font-bold tabular-nums",
+                    n == null ? "text-sm font-normal text-slate-400" : "text-slate-900 dark:text-slate-50"
+                  )}
+                >
+                  {n == null ? "sem pontos" : `${formatarPontos(n)} pts`}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LANÇAR PONTOS — uma pergunta por participante, depois a revisão
+// ─────────────────────────────────────────────────────────────────────────────
+
+function PontosDialog({
+  aberto,
+  provaId,
+  participantes,
+  pontos,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  provaId: string;
+  participantes: GincanaParticipante[];
+  pontos: GincanaPonto[];
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<Record<string, string>>({});
+
+  // abre com os pontos que já estavam lançados
+  useEffect(() => {
+    if (!aberto) return;
+    const atuais = new Map(pontos.map((p) => [p.participante_id, Number(p.pontos)]));
+    const d: Record<string, string> = {};
+    for (const p of participantes) {
+      const n = atuais.get(p.id);
+      d[p.id] = n == null ? "" : String(n).replace(".", ",");
+    }
+    setDados(d);
+    setErro(null);
+    // só ao abrir: o placar se atualizando por trás não pode apagar o que se digita
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const passosDef = useMemo<PassoDef<string>[]>(
+    () =>
+      participantes.map((p) => ({
+        campo: p.id,
+        secao: "Pontos",
+        pergunta: `Quantos pontos ${p.nome} fez?`,
+        tipo: "texto" as const,
+        teclado: "numerico" as const,
+        placeholder: "ex: 10",
+        dica: "Em branco: sem pontos nesta prova.",
+        mostrar: (v: string) => (v.trim() ? `${v} pts` : ""),
+      })),
+    [participantes]
+  );
+
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+
+  /** "10" · "7,5" · "-2" → número; em branco → null; texto que não é número → NaN */
+  function lerPontos(v: string): number | null {
+    const t = v.trim();
+    if (!t) return null;
+    return Number(t.replace(/\s/g, "").replace(",", "."));
+  }
+  const invalidos = participantes.filter((p) => {
+    const n = lerPontos(dados[p.id] ?? "");
+    return n !== null && !Number.isFinite(n);
+  });
+
+  function salvar() {
+    setErro(null);
+    if (invalidos.length > 0) {
+      setErro(`Os pontos de ${invalidos.map((p) => p.nome).join(", ")} não são um número.`);
+      return;
+    }
+    const enviar: Record<string, number | null> = {};
+    for (const p of participantes) enviar[p.id] = lerPontos(dados[p.id] ?? "");
+    startTransition(async () => {
+      const falha = actionError(await salvarPontos({ provaId, pontos: enviar }));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">
+              <Trophy className="h-4 w-4" />
+            </span>
+            {fluxo.naRevisao ? "Conferir os pontos" : "Lançar pontos"}
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo] ?? ""}
+            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: v.replace(/[^\d,.\-]/g, "").slice(0, 10) }))}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos
+              passos={passos}
+              dados={dados}
+              onEditar={fluxo.editar}
+              avisoEmBranco="Quem ficou em branco fica sem pontos nesta prova. Toque para corrigir."
+            />
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending}
+                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
+              >
+                {isPending ? "Salvando..." : "Salvar pontos"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

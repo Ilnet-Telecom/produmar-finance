@@ -3284,35 +3284,57 @@ export interface AlimentacaoRefeicao {
 }
 
 // ============================================================================
-// GINCANA — o leilão com dinheiro de brincadeira no celular (migration 164)
+// GINCANA — várias provas; o leilão com dinheiro de brincadeira é uma delas
+// (migrations 164 e 165)
 // ============================================================================
 
-/** A gincana: cada participante começa com `valor_inicial` na carteira. */
 export interface Gincana {
   id: string;
   nome: string;
-  valor_inicial: number;
   created_by: string | null;
   created_at: string;
 }
 
-/** Participante e a carteira dele. O `token` é a chave do link pessoal. */
+/** Participante (pessoa ou equipe). O `token` é a chave do link da carteira. */
 export interface GincanaParticipante {
   id: string;
   gincana_id: string;
   nome: string;
   token: string;
-  saldo: number;
   ordem: number;
   created_at: string;
 }
 
+/** "pontos": a prova comum. "leilao": dinheiro de brincadeira, caixa e carteira. */
+export type GincanaProvaTipo = "pontos" | "leilao";
+
+export interface GincanaProva {
+  id: string;
+  gincana_id: string;
+  nome: string;
+  tipo: GincanaProvaTipo;
+  /** Só no leilão: com quanto cada participante começa. */
+  valor_inicial: number | null;
+  ordem: number;
+  created_at: string;
+}
+
+/** Os pontos de um participante numa prova. O placar soma todos. */
+export interface GincanaPonto {
+  id: string;
+  gincana_id: string;
+  prova_id: string;
+  participante_id: string;
+  pontos: number;
+}
+
 export type GincanaCobrancaSituacao = "pendente" | "paga" | "cancelada";
 
-/** Item arrematado: o leiloeiro cobra, o participante paga pelo celular. */
+/** Item arrematado num leilão: o leiloeiro cobra, o participante paga pelo celular. */
 export interface GincanaCobranca {
   id: string;
   gincana_id: string;
+  prova_id: string;
   participante_id: string;
   item: string;
   valor: number;

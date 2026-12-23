@@ -228,7 +228,7 @@ export const APP_MODULES: AppModule[] = [
     // migration 164.
     slug: "gincana",
     name: "Gincana",
-    description: "Leilão com dinheiro de brincadeira: o caixa do leiloeiro e a carteira no celular",
+    description: "Provas, placar e o leilão com dinheiro de brincadeira no celular",
     href: "/gincana",
     icon: Gavel,
     accentIcon:

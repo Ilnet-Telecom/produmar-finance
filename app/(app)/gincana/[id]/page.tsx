@@ -1,14 +1,14 @@
 import { notFound } from "next/navigation";
-import { LeilaoClient } from "@/components/gincana/leilao-client";
+import { GincanaClient } from "@/components/gincana/gincana-client";
 import { estadoDaGincana } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 /**
- * O CAIXA DO LEILOEIRO (migration 164): cobra o item arrematado, acompanha
- * quem já pagou pelo celular e mostra o link da carteira de cada participante.
+ * A GINCANA (migration 165): o placar, as provas (a prova com pontos e o
+ * leilão) e os participantes com a carteira de cada um.
  */
-export default async function LeilaoPage({ params }: { params: { id: string } }) {
+export default async function GincanaDetalhePage({ params }: { params: { id: string } }) {
   if (!/^[0-9a-f-]{36}$/i.test(params.id)) notFound();
   const estado = await estadoDaGincana(params.id);
   if ("error" in estado) {
@@ -20,5 +20,5 @@ export default async function LeilaoPage({ params }: { params: { id: string } })
       </div>
     );
   }
-  return <LeilaoClient inicial={estado} />;
+  return <GincanaClient inicial={estado} />;
 }

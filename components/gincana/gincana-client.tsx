@@ -1,0 +1,519 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ChevronRight, Medal, Plus, QrCode, Trash2, Trophy, UserPlus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  PerguntaDoPasso,
+  RevisaoDosPassos,
+  usePassoAPasso,
+  type PassoDef,
+} from "@/components/ui/passo-a-passo";
+import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
+import { actionError } from "@/lib/action-result";
+import { cn, formatBRL, parseMoney } from "@/lib/utils";
+import {
+  adicionarParticipante,
+  apagarGincana,
+  criarProva,
+  estadoDaGincana,
+  type EstadoDaGincana,
+} from "@/app/(app)/gincana/actions";
+import type { GincanaParticipante, GincanaProvaTipo } from "@/lib/types";
+import {
+  AvisoDeErro,
+  AvisoSemRede,
+  CarteiraDialog,
+  TIPOS_DE_PROVA,
+  formatarPontos,
+  montarPlacar,
+  useAtualizacao,
+} from "./compartilhado";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A GINCANA (migration 165): o placar, as provas e os participantes
+// ─────────────────────────────────────────────────────────────────────────────
+// Cada prova abre a sua tela: a prova com pontos lança quanto cada um fez; o
+// leilão abre o caixa do leiloeiro. O placar soma os pontos de todas as provas
+// e se atualiza sozinho.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const COR_DA_POSICAO: Record<number, string> = {
+  1: "text-amber-500",
+  2: "text-slate-400",
+  3: "text-orange-700",
+};
+
+export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
+  const router = useRouter();
+  const gincanaId = inicial.gincana.id;
+  const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaGincana(gincanaId));
+  const [novaProva, setNovaProva] = useState(false);
+  const [novoParticipante, setNovoParticipante] = useState(false);
+  const [carteira, setCarteira] = useState<GincanaParticipante | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const { gincana, participantes, provas, pontos } = estado;
+  const placar = useMemo(() => montarPlacar(participantes, pontos), [participantes, pontos]);
+  const temPontos = pontos.some((p) => Number(p.pontos) !== 0);
+  const provasComPontos = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of pontos) if (Number(p.pontos) !== 0) s.add(p.prova_id);
+    return s;
+  }, [pontos]);
+
+  function apagarTudo() {
+    if (
+      !confirm(
+        `Apagar a gincana "${gincana.nome}" inteira? Somem os participantes, as provas, os pontos e o caixa dos leilões. Não tem volta.`
+      )
+    )
+      return;
+    startTransition(async () => {
+      const falha = actionError(await apagarGincana(gincana.id));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      router.push("/gincana");
+    });
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5 pb-10 animate-fade-in">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <Link
+            href="/gincana"
+            className="mb-1 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400"
+          >
+            <ArrowLeft className="h-4 w-4" /> Gincanas
+          </Link>
+          <h1 className="truncate text-xl font-medium text-produmar-800 dark:text-slate-100">{gincana.nome}</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {participantes.length} {participantes.length === 1 ? "participante" : "participantes"} ·{" "}
+            {provas.length} {provas.length === 1 ? "prova" : "provas"}
+          </p>
+        </div>
+        <Button onClick={() => setNovaProva(true)} className="h-12 bg-fuchsia-700 px-5 text-base hover:bg-fuchsia-800">
+          <Plus className="h-5 w-5" /> Nova prova
+        </Button>
+      </div>
+
+      <AvisoSemRede semRede={semRede} />
+      <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
+
+      {/* O placar */}
+      <section className="space-y-2">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+          <Trophy className="h-5 w-5 text-amber-500" /> Placar
+        </h2>
+        {!temPontos ? (
+          <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            Ninguém pontuou ainda. Abra uma prova e lance os pontos de cada participante.
+          </p>
+        ) : (
+          <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {placar.map((l) => (
+              <li
+                key={l.participante.id}
+                className={cn("flex items-center gap-3 px-3 py-2.5", l.posicao === 1 && "bg-amber-50/60 dark:bg-amber-950/20")}
+              >
+                <span className="flex w-8 flex-shrink-0 items-center justify-center">
+                  {l.posicao <= 3 ? (
+                    <Medal className={cn("h-6 w-6", COR_DA_POSICAO[l.posicao])} aria-label={`${l.posicao}º lugar`} />
+                  ) : (
+                    <span className="text-sm font-semibold tabular-nums text-slate-500">{l.posicao}º</span>
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">
+                  {l.participante.nome}
+                </span>
+                <span className="flex-shrink-0 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-50">
+                  {formatarPontos(l.total)} <span className="text-sm font-medium text-slate-500">pts</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      {/* As provas */}
+      <section className="space-y-2">
+        <h2 className="font-semibold text-slate-800 dark:text-slate-100">Provas</h2>
+        {provas.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Nenhuma prova ainda. Toque em “Nova prova” — pode ser uma prova com pontos ou o leilão
+              com dinheiro de brincadeira.
+            </p>
+            <Button onClick={() => setNovaProva(true)} className="mt-3 h-11">
+              <Plus className="h-4 w-4" /> Nova prova
+            </Button>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {provas.map((p, i) => {
+              const { rotulo, Icone } = TIPOS_DE_PROVA[p.tipo];
+              const leilao = p.tipo === "leilao";
+              return (
+                <li key={p.id}>
+                  <Link
+                    href={`/gincana/${gincana.id}/prova/${p.id}`}
+                    className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800/60"
+                  >
+                    <span
+                      className={cn(
+                        "flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl",
+                        leilao
+                          ? "bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400"
+                          : "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+                      )}
+                    >
+                      <Icone className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">
+                        {i + 1}. {p.nome}
+                      </span>
+                      <span className="block text-sm text-slate-500 dark:text-slate-400">
+                        {rotulo}
+                        {leilao && p.valor_inicial != null && <> · {formatBRL(p.valor_inicial)} cada</>}
+                        {provasComPontos.has(p.id) && <> · pontos lançados</>}
+                      </span>
+                    </span>
+                    <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-400" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Os participantes e a carteira de cada um */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-slate-800 dark:text-slate-100">Participantes</h2>
+          <Button variant="outline" className="h-10" onClick={() => setNovoParticipante(true)}>
+            <UserPlus className="h-4 w-4" /> Incluir
+          </Button>
+        </div>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          A carteira no celular serve para pagar o que arrematar nos leilões. Toque em “Carteira” e
+          peça para a pessoa apontar a câmera para o QR.
+        </p>
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+          {participantes.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+              <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
+              <button
+                type="button"
+                onClick={() => setCarteira(p)}
+                className="flex h-11 flex-shrink-0 items-center gap-1.5 rounded-xl border border-fuchsia-200 px-3 text-sm font-semibold text-fuchsia-700 hover:bg-fuchsia-50 dark:border-fuchsia-900/50 dark:text-fuchsia-300 dark:hover:bg-fuchsia-950/30"
+              >
+                <QrCode className="h-4 w-4" /> Carteira
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="pt-4">
+        <button
+          type="button"
+          onClick={apagarTudo}
+          disabled={isPending}
+          className="inline-flex items-center gap-1.5 text-sm text-red-600 underline-offset-2 hover:underline dark:text-red-400"
+        >
+          <Trash2 className="h-4 w-4" /> Apagar esta gincana
+        </button>
+      </div>
+
+      <NovaProvaDialog aberto={novaProva} gincanaId={gincana.id} onClose={() => setNovaProva(false)} />
+      <NovoParticipanteDialog
+        aberto={novoParticipante}
+        gincanaId={gincana.id}
+        onClose={() => setNovoParticipante(false)}
+        onFeito={atualizar}
+      />
+      <CarteiraDialog
+        participante={carteira}
+        podeTirar={!!carteira && !pontos.some((x) => x.participante_id === carteira.id && Number(x.pontos) !== 0)}
+        onClose={() => setCarteira(null)}
+        onFeito={atualizar}
+      />
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOVA PROVA — o nome, o tipo e, no leilão, quanto cada um recebe
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoProva = "nome" | "tipo" | "valor";
+type DadosProva = Record<CampoProva, string>;
+
+const PASSOS_PROVA: PassoDef<CampoProva>[] = [
+  {
+    campo: "tipo",
+    secao: "Prova",
+    pergunta: "Que tipo de prova?",
+    tipo: "opcoes",
+    obrigatorio: true,
+    opcoes: [
+      { valor: "pontos", label: "Prova com pontos" },
+      { valor: "leilao", label: "Leilão com dinheiro de brincadeira" },
+    ],
+    dica: "Na prova com pontos você lança quanto cada um fez. No leilão cada um ganha uma carteira no celular para pagar o que arrematar.",
+  },
+  {
+    campo: "nome",
+    secao: "Prova",
+    pergunta: "Nome da prova",
+    tipo: "texto",
+    obrigatorio: true,
+    placeholder: "ex: Corrida do saco",
+  },
+  {
+    campo: "valor",
+    secao: "Leilão",
+    pergunta: "Quanto cada participante recebe para o leilão?",
+    tipo: "dinheiro",
+    obrigatorio: true,
+    quando: (d) => d.tipo === "leilao",
+    dica: "Dinheiro de brincadeira, sem valor. Todo mundo começa com o mesmo saldo.",
+  },
+];
+
+const PROVA_VAZIA: DadosProva = { nome: "", tipo: "", valor: "2.617,00" };
+
+function NovaProvaDialog({
+  aberto,
+  gincanaId,
+  onClose,
+}: {
+  aberto: boolean;
+  gincanaId: string;
+  onClose: () => void;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [indo, setIndo] = useState(false);
+  const ocupado = isPending || indo;
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<DadosProva>(PROVA_VAZIA);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados(PROVA_VAZIA);
+    setErro(null);
+    setIndo(false);
+  }, [aberto]);
+
+  // o nome do leilão já vem sugerido
+  function mudar(campo: CampoProva, v: string) {
+    setDados((d) => {
+      const novo = { ...d, [campo]: v };
+      if (campo === "tipo" && v === "leilao" && !d.nome.trim()) novo.nome = "Leilão";
+      return novo;
+    });
+  }
+
+  const fluxo = usePassoAPasso(PASSOS_PROVA, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+
+  function salvar() {
+    setErro(null);
+    const tipo = dados.tipo as GincanaProvaTipo;
+    startTransition(async () => {
+      const r = await criarProva({
+        gincanaId,
+        nome: dados.nome,
+        tipo,
+        valorInicial: tipo === "leilao" ? parseMoney(dados.valor) : undefined,
+      });
+      const falha = actionError(r);
+      if (falha || !("id" in r)) {
+        setErro(falha ?? "Não foi possível criar a prova.");
+        return;
+      }
+      // navegação inteira: no Next 14.2 o refresh pedido pela action desfazia o router.push
+      setIndo(true);
+      window.location.assign(`/gincana/${gincanaId}/prova/${r.id}`);
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+              <Plus className="h-4 w-4" />
+            </span>
+            {fluxo.naRevisao ? "Revisar a prova" : "Nova prova"}
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) => mudar(passo.campo, v)}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos
+              passos={passos}
+              dados={dados}
+              onEditar={fluxo.editar}
+              avisoEmBranco="Toque em qualquer item para corrigir."
+            />
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={ocupado}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={ocupado || fluxo.faltando.length > 0}
+                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
+              >
+                {ocupado ? "Criando..." : "Criar prova"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INCLUIR PARTICIPANTE — só o nome; nos leilões a carteira já começa cheia
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoNovo = "nome";
+const PASSOS_NOVO: PassoDef<CampoNovo>[] = [
+  {
+    campo: "nome",
+    secao: "Participante",
+    pergunta: "Nome do participante",
+    tipo: "texto",
+    obrigatorio: true,
+    placeholder: "ex: Maria ou Equipe Azul",
+  },
+];
+
+function NovoParticipanteDialog({
+  aberto,
+  gincanaId,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  gincanaId: string;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<Record<CampoNovo, string>>({ nome: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados({ nome: "" });
+    setErro(null);
+  }, [aberto]);
+
+  const fluxo = usePassoAPasso(PASSOS_NOVO, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+
+  function salvar() {
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await adicionarParticipante(gincanaId, dados.nome));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-900/30 dark:text-fuchsia-400">
+              <UserPlus className="h-4 w-4" />
+            </span>
+            Incluir participante
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) => setDados({ nome: v })}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+            rodape="Nos leilões, a carteira dele já começa com o valor do leilão."
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || fluxo.faltando.length > 0}
+                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
+              >
+                {isPending ? "Incluindo..." : "Incluir"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
