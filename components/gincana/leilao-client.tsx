@@ -505,7 +505,8 @@ function CobrarDialog({
 
   function mudar(campo: CampoCobrar, v: string) {
     setDados((d) => {
-      const novo = { ...d, [campo]: v };
+      // o item digitado sai em CAIXA ALTA
+      const novo = { ...d, [campo]: campo === "item" ? v.toLocaleUpperCase("pt-BR") : v };
       // trocou o item: o valor começa no lance inicial dele
       if (campo === "itemId" && v !== d.itemId) {
         const it = lista.find((i) => i.id === v);
@@ -576,6 +577,7 @@ function CobrarDialog({
         secao: "Arremate",
         pergunta: "Qual foi o item?",
         tipo: "texto",
+        maiusculo: true,
         obrigatorio: true,
         placeholder: "ex: Cesta de chocolate",
         quando: (d) => d.itemId === OUTRO,
@@ -783,6 +785,7 @@ const PASSOS_ITEM: PassoDef<CampoItem>[] = [
     secao: "Item do leilão",
     pergunta: "O que vai ser arrematado?",
     tipo: "texto",
+    maiusculo: true,
     obrigatorio: true,
     placeholder: "ex: Cesta de chocolate",
   },
@@ -891,7 +894,7 @@ function ItemDialog({
             idx={idx}
             total={passos.length}
             valor={dados[passo.campo]}
-            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: v }))}
+            onMudar={(v) => setDados((d) => ({ ...d, [passo.campo]: passo.campo === "nome" ? v.toLocaleUpperCase("pt-BR") : v }))}
             onAvancar={fluxo.avancar}
             onVoltar={fluxo.voltar}
             onRevisao={fluxo.irParaRevisao}

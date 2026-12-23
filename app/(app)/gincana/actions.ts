@@ -71,7 +71,8 @@ function centavos(v: number): number {
 }
 
 function limparNome(nome: string, max = 60): string {
-  return nome.replace(/\s+/g, " ").trim().slice(0, max);
+  // os nomes da gincana são gravados em CAIXA ALTA
+  return nome.replace(/\s+/g, " ").trim().toLocaleUpperCase("pt-BR").slice(0, max);
 }
 
 async function conferirAcesso(supabase: ReturnType<typeof createClient>): Promise<string | null> {

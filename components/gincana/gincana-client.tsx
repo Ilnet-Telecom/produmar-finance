@@ -289,6 +289,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     secao: "Prova",
     pergunta: "Nome da prova",
     tipo: "texto",
+    maiusculo: true,
     obrigatorio: true,
     placeholder: "ex: Corrida do saco",
   },
@@ -330,8 +331,9 @@ function NovaProvaDialog({
   // o nome do leilão já vem sugerido
   function mudar(campo: CampoProva, v: string) {
     setDados((d) => {
-      const novo = { ...d, [campo]: v };
-      if (campo === "tipo" && v === "leilao" && !d.nome.trim()) novo.nome = "Leilão";
+      // o nome sai em CAIXA ALTA
+      const novo = { ...d, [campo]: campo === "nome" ? v.toLocaleUpperCase("pt-BR") : v };
+      if (campo === "tipo" && v === "leilao" && !d.nome.trim()) novo.nome = "LEILÃO";
       return novo;
     });
   }
@@ -430,6 +432,7 @@ const PASSOS_NOVO: PassoDef<CampoNovo>[] = [
     secao: "Participante",
     pergunta: "Nome do participante",
     tipo: "texto",
+    maiusculo: true,
     obrigatorio: true,
     placeholder: "ex: Maria ou Equipe Azul",
   },
@@ -502,7 +505,7 @@ export function NovoParticipanteDialog({
             idx={idx}
             total={passos.length}
             valor={dados[passo.campo]}
-            onMudar={(v) => setDados({ nome: v })}
+            onMudar={(v) => setDados({ nome: v.toLocaleUpperCase("pt-BR") })}
             onAvancar={fluxo.avancar}
             onVoltar={fluxo.voltar}
             onRevisao={fluxo.irParaRevisao}
