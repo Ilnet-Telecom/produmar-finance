@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import QRCode from "qrcode";
-import { Check, Copy, Gavel, Loader2, Share2, Trash2, Trophy, X } from "lucide-react";
+import { Check, Copy, Dices, Gavel, Loader2, Share2, Trash2, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { actionError } from "@/lib/action-result";
@@ -87,6 +87,7 @@ export function AvisoDeErro({ erro, onFechar }: { erro: string | null; onFechar?
 export const TIPOS_DE_PROVA: Record<GincanaProvaTipo, { rotulo: string; Icone: typeof Gavel }> = {
   pontos: { rotulo: "Prova com pontos", Icone: Trophy },
   leilao: { rotulo: "Leilão", Icone: Gavel },
+  bingo: { rotulo: "Bingo", Icone: Dices },
 };
 
 /** "12" · "12,5" · "−3" */

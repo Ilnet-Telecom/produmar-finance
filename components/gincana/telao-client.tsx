@@ -19,8 +19,9 @@ const INTERVALO_MS = 2000;
 const AVISO_MS = 9000;
 
 // OS SONS DO TELÃO — feitos na hora pelo navegador, sem arquivo de áudio.
-// Lance novo: dois toques; arremate: três notas subindo; pagamento: um acorde.
-type Som = "lance" | "arremate" | "pago";
+// Lance novo: dois toques; arremate: três notas subindo; pagamento: um acorde;
+// bola do bingo: um gongo de três toques.
+export type Som = "lance" | "arremate" | "pago" | "bola";
 const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
   lance: [
     { f: 880, t: 0, d: 0.18 },
@@ -32,6 +33,11 @@ const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
     { f: 784, t: 0.36, d: 0.22 },
     { f: 1047, t: 0.54, d: 0.6 },
   ],
+  bola: [
+    { f: 659, t: 0, d: 0.25 },
+    { f: 988, t: 0.2, d: 0.25 },
+    { f: 1319, t: 0.4, d: 0.7 },
+  ],
   pago: [
     { f: 784, t: 0, d: 0.7 },
     { f: 988, t: 0, d: 0.7 },
@@ -39,7 +45,7 @@ const NOTAS: Record<Som, { f: number; t: number; d: number }[]> = {
   ],
 };
 
-function tocarSom(ctx: AudioContext | null, som: Som) {
+export function tocarSom(ctx: AudioContext | null, som: Som) {
   if (!ctx) return;
   const agora = ctx.currentTime + 0.02;
   for (const n of NOTAS[som]) {

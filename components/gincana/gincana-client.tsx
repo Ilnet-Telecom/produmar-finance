@@ -117,6 +117,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
           {provas.map((p, i) => {
             const { rotulo, Icone } = TIPOS_DE_PROVA[p.tipo];
             const leilao = p.tipo === "leilao";
+            const bingo = p.tipo === "bingo";
             return (
               <li key={p.id}>
                 <Link
@@ -128,6 +129,8 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
                       "flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl",
                       leilao
                         ? "bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400"
+                        : bingo
+                        ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400"
                         : "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
                     )}
                   >
@@ -140,6 +143,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
                     <span className="block text-sm text-slate-500 dark:text-slate-400">
                       {rotulo}
                       {leilao && p.valor_inicial != null && <> · {formatIlnet(p.valor_inicial)} cada</>}
+                      {bingo && p.bingo_total != null && <> · {p.bingo_total} números</>}
                       {provasComPontos.has(p.id) && <> · pontos lançados</>}
                     </span>
                   </span>
@@ -269,7 +273,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
 // NOVA PROVA — o nome, o tipo e, no leilão, quanto cada um recebe
 // ─────────────────────────────────────────────────────────────────────────────
 
-type CampoProva = "nome" | "tipo" | "valor";
+type CampoProva = "nome" | "tipo" | "valor" | "total";
 type DadosProva = Record<CampoProva, string>;
 
 const PASSOS_PROVA: PassoDef<CampoProva>[] = [
@@ -282,6 +286,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     opcoes: [
       { valor: "pontos", label: "Prova com pontos" },
       { valor: "leilao", label: "Leilão com dinheiro de brincadeira" },
+      { valor: "bingo", label: "Bingo com sorteio no telão" },
     ],
     dica: "Na prova com pontos você lança quanto cada um fez. O leilão é uma brincadeira à parte: tem os participantes dele, cada um com uma carteira no celular.",
   },
@@ -304,9 +309,20 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     quando: (d) => d.tipo === "leilao",
     dica: "Dinheiro de brincadeira, sem valor. Todo mundo começa com o mesmo saldo.",
   },
+  {
+    campo: "total",
+    secao: "Bingo",
+    pergunta: "Quantos números tem o bingo?",
+    tipo: "texto",
+    teclado: "numerico",
+    obrigatorio: true,
+    placeholder: "ex: 75",
+    quando: (d) => d.tipo === "bingo",
+    dica: "O sorteio vai de 1 até este número. O bingo comum tem 75 (B-I-N-G-O) ou 90.",
+  },
 ];
 
-const PROVA_VAZIA: DadosProva = { nome: "", tipo: "", valor: "2.617,00" };
+const PROVA_VAZIA: DadosProva = { nome: "", tipo: "", valor: "2.617,00", total: "75" };
 
 function NovaProvaDialog({
   aberto,
@@ -336,6 +352,8 @@ function NovaProvaDialog({
       // o nome sai em CAIXA ALTA
       const novo = { ...d, [campo]: campo === "nome" ? v.toLocaleUpperCase("pt-BR") : v };
       if (campo === "tipo" && v === "leilao" && !d.nome.trim()) novo.nome = "LEILÃO";
+      if (campo === "tipo" && v === "bingo" && !d.nome.trim()) novo.nome = "BINGO";
+      if (campo === "total") novo.total = v.replace(/\D/g, "").slice(0, 3);
       return novo;
     });
   }
@@ -352,6 +370,7 @@ function NovaProvaDialog({
         nome: dados.nome,
         tipo,
         valorInicial: tipo === "leilao" ? parseMoney(dados.valor) : undefined,
+        bingoTotal: tipo === "bingo" ? Number(dados.total) : undefined,
       });
       const falha = actionError(r);
       if (falha || !("id" in r)) {

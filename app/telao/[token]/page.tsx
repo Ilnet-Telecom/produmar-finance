@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { TelaoClient } from "@/components/gincana/telao-client";
-import { estadoDoTelao } from "./actions";
+import { BingoTelao } from "@/components/gincana/bingo-telao";
+import { estadoDoBingo, estadoDoTelao, tipoDoTelao } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Telão do leilão",
-  description: "O leilão no telão: o item, os lances, o arremate e o pagamento",
+  title: "Telão da gincana",
+  description: "O leilão ou o bingo da gincana no telão",
   robots: { index: false, follow: false },
 };
 
@@ -19,6 +20,10 @@ export const viewport: Viewport = {
  * chave: a página confere no banco e mostra só aquele leilão.
  */
 export default async function TelaoPage({ params }: { params: { token: string } }) {
+  // o mesmo link serve ao bingo (migration 174)
+  if ((await tipoDoTelao(params.token)) === "bingo") {
+    return <BingoTelao token={params.token} inicial={await estadoDoBingo(params.token)} />;
+  }
   const estado = await estadoDoTelao(params.token);
   return <TelaoClient token={params.token} inicial={estado} />;
 }

@@ -3308,7 +3308,7 @@ export interface GincanaParticipante {
 }
 
 /** "pontos": a prova comum. "leilao": dinheiro de brincadeira, caixa e carteira. */
-export type GincanaProvaTipo = "pontos" | "leilao";
+export type GincanaProvaTipo = "pontos" | "leilao" | "bingo";
 
 export interface GincanaProva {
   id: string;
@@ -3322,6 +3322,17 @@ export interface GincanaProva {
   telao_token?: string | null;
   /** Só no leilão: o item que o telão mostra agora (migration 170). */
   item_no_telao?: string | null;
+  /** Só no bingo: quantos números o bingo tem, de 1 até este (migration 174). */
+  bingo_total?: number | null;
+  created_at: string;
+}
+
+/** Uma bola sorteada do bingo, na ordem em que saiu (migration 174). */
+export interface GincanaBingoBola {
+  id: string;
+  prova_id: string;
+  numero: number;
+  ordem: number;
   created_at: string;
 }
 

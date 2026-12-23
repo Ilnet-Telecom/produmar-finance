@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatIlnet } from "@/lib/gincana";
 import type {
   Gincana,
+  GincanaBingoBola,
   GincanaCobranca,
   GincanaCredito,
   GincanaItem,
@@ -53,6 +54,8 @@ export interface EstadoDaProva {
   creditos: GincanaCredito[];
   /** Os lances anotados no leilão, do mais novo para o mais antigo (migration 170). */
   lances: GincanaLance[];
+  /** As bolas sorteadas do bingo, na ordem em que saíram (migration 174). */
+  bolas: GincanaBingoBola[];
   pontos: GincanaPonto[];
 }
 
@@ -67,7 +70,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 170 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 174 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -242,7 +245,11 @@ export async function estadoDaGincana(id: string): Promise<EstadoDaGincana | { e
 }
 
 function normalizarProva(p: GincanaProva): GincanaProva {
-  return { ...p, valor_inicial: p.valor_inicial == null ? null : Number(p.valor_inicial) };
+  return {
+    ...p,
+    valor_inicial: p.valor_inicial == null ? null : Number(p.valor_inicial),
+    bingo_total: p.bingo_total == null ? null : Number(p.bingo_total),
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -255,10 +262,19 @@ export async function criarProva(input: {
   nome: string;
   tipo: GincanaProvaTipo;
   valorInicial?: number;
+  /** Só no bingo: quantos números. */
+  bingoTotal?: number;
 }): Promise<ComId> {
   const nome = limparNome(input.nome, 80);
   if (!nome) return { error: "Escreva o nome da prova." };
-  if (input.tipo !== "pontos" && input.tipo !== "leilao") return { error: "Escolha o tipo da prova." };
+  if (input.tipo !== "pontos" && input.tipo !== "leilao" && input.tipo !== "bingo")
+    return { error: "Escolha o tipo da prova." };
+  let total: number | null = null;
+  if (input.tipo === "bingo") {
+    total = Math.round(Number(input.bingoTotal ?? 0));
+    if (!Number.isFinite(total) || total < 2 || total > 999)
+      return { error: "O bingo tem de ter de 2 a 999 números." };
+  }
   let valor: number | null = null;
   if (input.tipo === "leilao") {
     valor = centavos(input.valorInicial ?? 0);
@@ -283,6 +299,7 @@ export async function criarProva(input: {
       nome,
       tipo: input.tipo,
       valor_inicial: valor,
+      bingo_total: total,
       ordem: Number(ultima?.ordem ?? 0) + 1,
     })
     .select("id")
@@ -383,7 +400,8 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
   const gincanaId = prova.gincana_id as string;
 
   const leilao = prova.tipo === "leilao";
-  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes] = await Promise.all([
+  const bingo = prova.tipo === "bingo";
+  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
@@ -406,8 +424,11 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     leilao
       ? supabase.from("gincana_lances").select("*").eq("prova_id", provaId).order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
+    bingo
+      ? supabase.from("gincana_bingo_bolas").select("id, prova_id, numero, ordem, created_at").eq("prova_id", provaId).order("ordem")
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
@@ -417,6 +438,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     itens: ((itRes.data as GincanaItem[]) ?? []).map((i) => ({ ...i, lance_inicial: Number(i.lance_inicial) })),
     creditos: ((crRes.data as GincanaCredito[]) ?? []).map((c) => ({ ...c, valor: Number(c.valor) })),
     lances: ((lRes.data as GincanaLance[]) ?? []).map((l) => ({ ...l, valor: Number(l.valor) })),
+    bolas: ((bRes.data as GincanaBingoBola[]) ?? []).map((b) => ({ ...b, numero: Number(b.numero), ordem: Number(b.ordem) })),
     pontos: ((ptsRes.data as GincanaPonto[]) ?? []).map((p) => ({ ...p, pontos: Number(p.pontos) })),
   };
 }
@@ -898,5 +920,69 @@ export async function mudarValorInicial(provaId: string, valorInicial: number): 
   const { error } = await supabase.from("gincana_provas").update({ valor_inicial: valor }).eq("id", provaId);
   if (error) return { error: erroDaGincana(error) };
   revalidar(provaRes.data.gincana_id as string);
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// O BINGO (migration 174)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Sorteia a próxima bola: um número de 1 ao total que ainda não saiu. */
+export async function sortearBola(provaId: string): Promise<{ ok: true; numero: number } | { error: string }> {
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data, error } = await supabase.rpc("gincana_sortear_bola", { p_prova: provaId });
+  if (error) return { error: erroDaGincana(error) };
+  if (data == null) return { error: "Todas as bolas já foram sorteadas." };
+  revalidar();
+  return { ok: true, numero: Number(data) };
+}
+
+/** Tira a última bola sorteada (foi sem querer). */
+export async function desfazerUltimaBola(provaId: string): Promise<Simples> {
+  const supabase = createClient();
+  const { data: ultima, error: errU } = await supabase
+    .from("gincana_bingo_bolas")
+    .select("id")
+    .eq("prova_id", provaId)
+    .order("ordem", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (errU) return { error: erroDaGincana(errU) };
+  if (!ultima) return { error: "Nenhuma bola foi sorteada ainda." };
+  const { error } = await supabase.from("gincana_bingo_bolas").delete().eq("id", ultima.id);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+/** Rodada nova: todas as bolas voltam para o globo. */
+export async function recomecarBingo(provaId: string): Promise<Simples> {
+  const supabase = createClient();
+  const { error } = await supabase.from("gincana_bingo_bolas").delete().eq("prova_id", provaId);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+/** Muda quantos números o bingo tem. Não deixa ficar abaixo de uma bola que já saiu. */
+export async function mudarTotalDoBingo(provaId: string, total: number): Promise<Simples> {
+  const n = Math.round(Number(total));
+  if (!Number.isFinite(n) || n < 2 || n > 999) return { error: "O bingo tem de ter de 2 a 999 números." };
+  const supabase = createClient();
+  const { data: maior, error: errM } = await supabase
+    .from("gincana_bingo_bolas")
+    .select("numero")
+    .eq("prova_id", provaId)
+    .order("numero", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (errM) return { error: erroDaGincana(errM) };
+  if (maior && Number(maior.numero) > n)
+    return { error: `Já saiu a bola ${maior.numero}. Para ter menos números, recomece o bingo antes.` };
+  const { error } = await supabase.from("gincana_provas").update({ bingo_total: n }).eq("id", provaId).eq("tipo", "bingo");
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
   return { ok: true };
 }

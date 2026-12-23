@@ -30,6 +30,7 @@ import {
 import type { GincanaParticipante, GincanaPonto } from "@/lib/types";
 import { AvisoDeErro, AvisoSemRede, TIPOS_DE_PROVA, formatarPontos, useAtualizacao } from "./compartilhado";
 import { LeilaoCaixa } from "./leilao-client";
+import { BingoSorteio } from "./bingo-client";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UMA PROVA DA GINCANA (migration 165)
@@ -48,10 +49,15 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
 
   const { prova, participantes, pontos } = estado;
   const leilao = prova.tipo === "leilao";
+  const bingo = prova.tipo === "bingo";
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
 
   function apagar() {
-    const oQueSome = leilao ? "os participantes, os itens e o caixa deste leilão" : "os pontos dela";
+    const oQueSome = leilao
+      ? "os participantes, os itens e o caixa deste leilão"
+      : bingo
+      ? "as bolas sorteadas e os pontos dela"
+      : "os pontos dela";
     if (!confirm(`Apagar a prova "${prova.nome}"? Somem ${oQueSome}. Não tem volta.`)) return;
     startTransition(async () => {
       const falha = actionError(await apagarProva(prova.id));
@@ -74,12 +80,13 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
           <ArrowLeft className="h-4 w-4 flex-shrink-0" /> <span className="truncate">Gincana</span>
         </Link>
         <h1 className="flex items-center gap-2 text-xl font-medium text-produmar-800 dark:text-slate-100">
-          <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-blue-600" : "text-amber-500")} />
+          <Icone className={cn("h-5 w-5 flex-shrink-0", leilao ? "text-blue-600" : bingo ? "text-emerald-600" : "text-amber-500")} />
           <span className="truncate">{prova.nome}</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           {rotulo}
           {leilao && prova.valor_inicial != null && <> · {formatIlnet(prova.valor_inicial)} para cada participante</>}
+          {bingo && prova.bingo_total != null && <> · números de 1 a {prova.bingo_total}</>}
         </p>
       </div>
 
@@ -87,6 +94,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
       <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
 
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
+      {bingo && <BingoSorteio estado={estado} atualizar={atualizar} />}
 
       {/* o leilão é à parte da gincana: não entra no placar */}
       {!leilao && (

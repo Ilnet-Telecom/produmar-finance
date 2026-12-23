@@ -17,3 +17,13 @@ export function numeroIlnet(valor: number): string {
 export function formatIlnet(valor: number): string {
   return `${MOEDA} ${numeroIlnet(valor)}`;
 }
+
+/**
+ * A LETRA DO BINGO (migration 174): no bingo de 75 números cada coluna tem uma
+ * letra — B (1–15), I (16–30), N (31–45), G (46–60), O (61–75). Nos outros
+ * tamanhos não tem letra.
+ */
+export function letraDoBingo(numero: number, total: number | null | undefined): string | null {
+  if (total !== 75 || numero < 1 || numero > 75) return null;
+  return "BINGO"[Math.floor((numero - 1) / 15)];
+}

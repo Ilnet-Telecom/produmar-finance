@@ -120,3 +120,57 @@ export async function estadoDoTelao(token: string): Promise<EstadoDoTelao | { er
     itensVendidos: (itensRes.data ?? []).filter((i) => vendidosIds.has(i.id as string)).length,
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// O TELÃO DO BINGO (migration 174) — o mesmo link, quando a prova é um bingo
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface EstadoDoBingo {
+  bingo: string;
+  total: number;
+  /** As bolas sorteadas, na ordem de chamada (a primeira primeiro). */
+  bolas: { id: string; numero: number; ordem: number }[];
+}
+
+export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { error: string }> {
+  if (!TOKEN.test(token ?? "")) return { error: "Link do telão inválido." };
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { error: "O servidor está sem a chave do banco." };
+  }
+
+  const { data: prova, error: errP } = await admin
+    .from("gincana_provas")
+    .select("id, nome, tipo, bingo_total")
+    .eq("telao_token", token)
+    .maybeSingle();
+  if (errP) return { error: "Não foi possível abrir o telão agora." };
+  if (!prova || prova.tipo !== "bingo") return { error: "Link do telão inválido." };
+
+  const { data: bolas, error } = await admin
+    .from("gincana_bingo_bolas")
+    .select("id, numero, ordem")
+    .eq("prova_id", prova.id)
+    .order("ordem");
+  if (error) return { error: "Não foi possível abrir o telão agora." };
+
+  return {
+    bingo: prova.nome as string,
+    total: Number(prova.bingo_total ?? 75),
+    bolas: (bolas ?? []).map((b) => ({ id: b.id as string, numero: Number(b.numero), ordem: Number(b.ordem) })),
+  };
+}
+
+/** Que telão é este link: leilão ou bingo. */
+export async function tipoDoTelao(token: string): Promise<"leilao" | "bingo" | null> {
+  if (!TOKEN.test(token ?? "")) return null;
+  try {
+    const { data } = await createAdminClient().from("gincana_provas").select("tipo").eq("telao_token", token).maybeSingle();
+    return data?.tipo === "bingo" ? "bingo" : data?.tipo === "leilao" ? "leilao" : null;
+  } catch {
+    return null;
+  }
+}
