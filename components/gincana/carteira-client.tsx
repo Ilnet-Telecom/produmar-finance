@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Gavel, Loader2, Trophy, Wallet, XCircle } from "lucide-react";
+import { CheckCircle2, Gavel, Loader2, Trophy, Tv, Wallet, XCircle } from "lucide-react";
 import { actionError } from "@/lib/action-result";
-import { cn } from "@/lib/utils";
+import { cn, formatBRLInput, parseMoney } from "@/lib/utils";
 import { formatIlnet, numeroIlnet } from "@/lib/gincana";
 import {
   estadoDaCarteira,
+  ofertarLance,
   pagarCobranca,
   type CobrancaDaCarteira,
   type CreditoDaCarteira,
   type EstadoDaCarteira,
+  type LeilaoAoVivo,
 } from "@/app/carteira/[token]/actions";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -21,7 +23,8 @@ import {
 // o participante paga com dois toques: "Pagar" e "Confirmar".
 // ─────────────────────────────────────────────────────────────────────────────
 
-const INTERVALO_MS = 3000;
+// a cada 2 segundos: no lance, quem foi coberto precisa ver logo
+const INTERVALO_MS = 2000;
 
 function horaDe(iso: string): string {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -220,6 +223,17 @@ export function CarteiraClient({
           </p>
         )}
 
+        {/* O item no telão: o participante dá o lance daqui (migration 172) */}
+        {estado.aoVivo && (
+          <LanceNoCelular
+            key={estado.aoVivo.item.id}
+            token={token}
+            aoVivo={estado.aoVivo}
+            onAviso={setAviso}
+            onFeito={atualizar}
+          />
+        )}
+
         {/* O que falta pagar */}
         {pendentes.length > 0 ? (
           <div className="space-y-3">
@@ -364,5 +378,215 @@ function ArremateDoHistorico({ c }: { c: CobrancaDaCarteira }) {
                     − {formatIlnet(c.valor)}
                   </span>
                 </li>
+  );
+}
+
+/** O passo dos botões de lance rápido, pelo tamanho do lance. */
+function passoDoLance(base: number): number {
+  if (base < 100) return 5;
+  if (base < 1000) return 10;
+  if (base < 10000) return 50;
+  return 100;
+}
+
+/**
+ * O LANCE PELO CELULAR (migration 172): o item que está no telão, o maior
+ * lance e quem deu. O participante escolhe um valor (botões rápidos ou
+ * digitando) e confirma; o lance vai na hora para o telão. Quando alguém cobre
+ * o lance dele, aparece o aviso.
+ */
+function LanceNoCelular({
+  token,
+  aoVivo,
+  onAviso,
+  onFeito,
+}: {
+  token: string;
+  aoVivo: LeilaoAoVivo;
+  onAviso: (a: { tipo: "ok" | "erro"; texto: string }) => void;
+  onFeito: () => Promise<void>;
+}) {
+  const { item, maior, arremate, livre } = aoVivo;
+  const [campo, setCampo] = useState("");
+  const [confirmando, setConfirmando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const eraMeu = useRef(maior?.meu ?? false);
+
+  // alguém cobriu o lance dele: avisa
+  useEffect(() => {
+    if (eraMeu.current && maior && !maior.meu) {
+      onAviso({ tipo: "erro", texto: `${maior.nome} cobriu seu lance: ${formatIlnet(maior.valor)}.` });
+    }
+    eraMeu.current = maior?.meu ?? false;
+    // o maior lance que muda é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maior?.valor, maior?.meu]);
+
+  const minimo = maior ? maior.valor : item.lance_inicial;
+  const passo = passoDoLance(minimo);
+  const opcoes = maior
+    ? [minimo + passo, minimo + 2 * passo, minimo + 5 * passo]
+    : [Math.max(item.lance_inicial, passo), item.lance_inicial + passo, item.lance_inicial + 5 * passo].filter(
+        (v, i, a) => v > 0 && a.indexOf(v) === i
+      );
+  const valor = parseMoney(campo);
+  const baixo = valor > 0 && (maior ? valor <= maior.valor : valor < item.lance_inicial);
+  const passou = valor > livre;
+
+  async function enviar() {
+    setEnviando(true);
+    try {
+      const falha = actionError(await ofertarLance(token, item.id, valor));
+      if (falha) onAviso({ tipo: "erro", texto: falha });
+      else {
+        eraMeu.current = true;
+        onAviso({ tipo: "ok", texto: `Lance de ${formatIlnet(valor)} dado! Ele já está no telão.` });
+        setCampo("");
+      }
+    } catch {
+      onAviso({ tipo: "erro", texto: "Sem internet agora. Tente o lance de novo." });
+    }
+    setConfirmando(false);
+    setEnviando(false);
+    await onFeito();
+  }
+
+  return (
+    <div className="rounded-3xl border-2 border-blue-500 bg-white p-5 shadow-sm dark:bg-slate-900">
+      <p className="flex items-center gap-2 text-sm font-bold text-blue-700 dark:text-blue-300">
+        <Tv className="h-4 w-4" /> NO TELÃO AGORA
+      </p>
+      <p className="mt-1 break-words text-xl font-bold text-slate-900 dark:text-slate-50">{item.nome}</p>
+
+      {arremate ? (
+        <p
+          className={cn(
+            "mt-3 rounded-xl px-3 py-2 text-base font-semibold",
+            arremate.meu
+              ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          )}
+        >
+          {arremate.meu
+            ? arremate.pago
+              ? `Você arrematou por ${formatIlnet(arremate.valor)} e já pagou.`
+              : `Você arrematou por ${formatIlnet(arremate.valor)}! Pague logo abaixo.`
+            : `Arrematado por ${arremate.nome} — ${formatIlnet(arremate.valor)}.`}
+        </p>
+      ) : (
+        <>
+          {maior ? (
+            <div
+              className={cn(
+                "mt-3 rounded-xl px-3 py-2",
+                maior.meu ? "bg-emerald-50 dark:bg-emerald-950/50" : "bg-slate-100 dark:bg-slate-800"
+              )}
+            >
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                {maior.meu ? "Você está ganhando!" : `Maior lance — ${maior.nome}`}
+              </p>
+              <p
+                className={cn(
+                  "text-3xl font-extrabold tabular-nums",
+                  maior.meu ? "text-emerald-700 dark:text-emerald-400" : "text-slate-900 dark:text-slate-50"
+                )}
+              >
+                {formatIlnet(maior.valor)}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 text-base text-slate-600 dark:text-slate-300">
+              Ninguém deu lance ainda. Lance inicial: <b className="tabular-nums">{formatIlnet(item.lance_inicial)}</b>
+            </p>
+          )}
+
+          {maior?.meu ? (
+            <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+              Se alguém cobrir, você fica sabendo aqui e pode dar outro lance.
+            </p>
+          ) : livre < (maior ? maior.valor + 0.01 : item.lance_inicial) ? (
+            <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Sua carteira ({formatIlnet(livre)}) não alcança o próximo lance.
+            </p>
+          ) : confirmando ? (
+            <div className="mt-4 space-y-2">
+              <p className="text-base text-slate-700 dark:text-slate-200">
+                Ofertar <b className="tabular-nums">{formatIlnet(valor)}</b> por {item.nome}?
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmando(false)}
+                  disabled={enviando}
+                  className="h-14 flex-1 rounded-2xl border border-slate-300 text-base font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={enviar}
+                  disabled={enviando}
+                  className="flex h-14 flex-[2] items-center justify-center gap-2 rounded-2xl bg-blue-700 text-lg font-bold text-white disabled:opacity-70"
+                >
+                  {enviando && <Loader2 className="h-5 w-5 animate-spin" />}
+                  {enviando ? "Enviando..." : "Confirmar lance"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                {opcoes.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => {
+                      setCampo(formatBRLInput(v));
+                      setConfirmando(true);
+                    }}
+                    disabled={v > livre}
+                    className="h-14 rounded-2xl border-2 border-blue-200 bg-blue-50 text-base font-bold tabular-nums text-blue-800 active:scale-[0.98] disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
+                  >
+                    {formatIlnet(v)}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
+                    IL$
+                  </span>
+                  <input
+                    inputMode="decimal"
+                    value={campo}
+                    onChange={(e) => setCampo(formatBRLInput(e.target.value))}
+                    placeholder="outro valor"
+                    className="h-14 w-full rounded-2xl border border-slate-300 bg-white pl-11 pr-3 text-lg font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmando(true)}
+                  disabled={valor <= 0 || baixo || passou}
+                  className="h-14 rounded-2xl bg-blue-700 px-5 text-lg font-bold text-white disabled:opacity-40"
+                >
+                  Ofertar
+                </button>
+              </div>
+              {(baixo || passou) && (
+                <p className="text-sm font-semibold text-red-600 dark:text-red-400">
+                  {baixo
+                    ? maior
+                      ? `O lance tem de passar de ${formatIlnet(maior.valor)}.`
+                      : `O lance inicial é ${formatIlnet(item.lance_inicial)}.`
+                    : `Sua carteira só tem ${formatIlnet(livre)} para gastar.`}
+                </p>
+              )}
+              <p className="text-xs text-slate-500 dark:text-slate-400">Você pode gastar até {formatIlnet(livre)}.</p>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
