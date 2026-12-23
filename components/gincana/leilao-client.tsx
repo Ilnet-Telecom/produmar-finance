@@ -29,6 +29,7 @@ import {
   desfazerDinheiro,
   desfazerLance,
   levarAoTelao,
+  mudarValorInicial,
   receberNoCaixa,
   salvarItem,
   type EstadoDaProva,
@@ -81,6 +82,7 @@ export function LeilaoCaixa({
 
   const { prova, participantes, cobrancas, itens, creditos, lances } = estado;
   const [lanceAberto, setLanceAberto] = useState(false);
+  const [mudarInicial, setMudarInicial] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [dinheiro, setDinheiro] = useState<string | null>(null); // participante já escolhido, ou ""
 
@@ -563,6 +565,14 @@ export function LeilaoCaixa({
           O leilão é uma brincadeira à parte da gincana: quem participa é cadastrado aqui. Toque no nome
           para cobrar um item dele; “QR” abre a carteira para ele apontar a câmera do celular.
         </p>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Cada um começa com <b className="tabular-nums text-slate-900 dark:text-slate-50">{formatIlnet(valorInicial)}</b>
+          </p>
+          <Button variant="outline" className="h-10" onClick={() => setMudarInicial(true)}>
+            <Pencil className="h-4 w-4" /> Mudar
+          </Button>
+        </div>
         {participantes.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center dark:border-slate-700 dark:bg-slate-900">
             <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -681,6 +691,15 @@ export function LeilaoCaixa({
         </section>
       )}
 
+      <ValorInicialDialog
+        aberto={mudarInicial}
+        provaId={prova.id}
+        atual={valorInicial}
+        participantes={participantes.length}
+        minimo={Math.max(0, ...participantes.map((p) => centavos(valorInicial - carteiraDe(p).livre)))}
+        onClose={() => setMudarInicial(false)}
+        onFeito={atualizar}
+      />
       <LanceDialog
         aberto={lanceAberto && !!itemNoTelao}
         item={itemNoTelao}
@@ -1649,6 +1668,153 @@ function LanceDialog({
                 className={cn(FOOTER_SUBMIT, "h-11 bg-blue-700 hover:bg-blue-800 sm:h-10")}
               >
                 {isPending ? "Anotando..." : `Anotar lance ${valor > 0 ? formatIlnet(valor) : ""}`}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VALOR INICIAL — com quanto cada participante começa; vale para todos
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoInicial = "valor";
+
+function ValorInicialDialog({
+  aberto,
+  provaId,
+  atual,
+  participantes,
+  minimo,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  provaId: string;
+  atual: number;
+  participantes: number;
+  /** O menor valor possível: ninguém pode ficar com a carteira negativa. */
+  minimo: number;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<Record<CampoInicial, string>>({ valor: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados({ valor: paraCampo(atual) });
+    setErro(null);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const passosDef = useMemo<PassoDef<CampoInicial>[]>(
+    () => [
+      {
+        campo: "valor",
+        secao: "Leilão",
+        pergunta: "Com quanto cada participante começa?",
+        tipo: "dinheiro",
+        mostrar: (v) => `IL$ ${v}`,
+        obrigatorio: true,
+      },
+    ],
+    []
+  );
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+  const valor = parseMoney(dados.valor);
+  const abaixo = valor < minimo;
+  const diferenca = centavos(valor - atual);
+
+  function salvar() {
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await mudarValorInicial(provaId, valor));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  const aviso = (
+    <div className="space-y-1">
+      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+        Hoje: {formatIlnet(atual)}. Vale para a carteira de {participantes === 1 ? "1 participante" : `todos os ${participantes} participantes`}, na hora.
+      </p>
+      {minimo > 0 && (
+        <p className={cn("text-sm font-semibold", abaixo ? "text-red-600 dark:text-red-400" : "text-slate-500 dark:text-slate-400")}>
+          Não pode ficar abaixo de {formatIlnet(minimo)} — tem participante que já gastou isso.
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+              <Wallet className="h-4 w-4" />
+            </span>
+            {fluxo.naRevisao ? "Conferir" : "Valor inicial do leilão"}
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) => setDados({ valor: v })}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+            extra={aviso}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
+            {abaixo ? (
+              <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-400">
+                Não pode ficar abaixo de {formatIlnet(minimo)}.
+              </p>
+            ) : (
+              diferenca !== 0 && (
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  A carteira de cada um {diferenca > 0 ? "ganha" : "perde"} <b>{formatIlnet(Math.abs(diferenca))}</b>. Aparece na
+                  hora no celular deles.
+                </p>
+              )
+            )}
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || abaixo || diferenca === 0}
+                className={cn(FOOTER_SUBMIT, "h-11 bg-blue-700 hover:bg-blue-800 sm:h-10")}
+              >
+                {isPending ? "Salvando..." : "Salvar"}
               </Button>
             </DialogFooter>
           </div>

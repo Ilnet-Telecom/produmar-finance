@@ -860,3 +860,43 @@ export async function desfazerLance(id: string): Promise<Simples> {
   revalidar();
   return { ok: true };
 }
+
+/**
+ * Muda o valor com que cada participante começa no leilão. Vale para a
+ * carteira de todos, na hora. Não deixa ficar abaixo do que alguém já gastou
+ * (ou tem cobrado esperando pagamento), descontado o dinheiro adicionado.
+ */
+export async function mudarValorInicial(provaId: string, valorInicial: number): Promise<Simples> {
+  const valor = centavos(valorInicial);
+  if (!Number.isFinite(valor) || valor < 0) return { error: "Informe o valor inicial." };
+  if (valor > 9_999_999) return { error: "Valor grande demais." };
+
+  const supabase = createClient();
+  const [provaRes, partRes, cobRes, credRes] = await Promise.all([
+    supabase.from("gincana_provas").select("id, gincana_id, tipo").eq("id", provaId).single(),
+    supabase.from("gincana_participantes").select("id, nome").eq("prova_id", provaId),
+    supabase.from("gincana_cobrancas").select("participante_id, valor").eq("prova_id", provaId).neq("situacao", "cancelada"),
+    supabase.from("gincana_creditos").select("participante_id, valor").eq("prova_id", provaId),
+  ]);
+  const erro = provaRes.error ?? partRes.error ?? cobRes.error ?? credRes.error;
+  if (erro || !provaRes.data) return { error: erroDaGincana(erro ?? { message: "Leilão não encontrado" }) };
+  if (provaRes.data.tipo !== "leilao") return { error: "Esta prova não é um leilão." };
+
+  // quem mais precisa: o já cobrado menos o dinheiro que ganhou
+  const soma = (rows: { participante_id: string; valor: number }[] | null, id: string) =>
+    (rows ?? []).filter((r) => r.participante_id === id).reduce((s, r) => s + Number(r.valor), 0);
+  let pior: { nome: string; precisa: number } | null = null;
+  for (const p of partRes.data ?? []) {
+    const precisa = centavos(soma(cobRes.data, p.id) - soma(credRes.data, p.id));
+    if (!pior || precisa > pior.precisa) pior = { nome: p.nome as string, precisa };
+  }
+  if (pior && valor < pior.precisa)
+    return {
+      error: `Não pode ficar abaixo de ${formatIlnet(pior.precisa)}: ${pior.nome} já gastou isso no leilão.`,
+    };
+
+  const { error } = await supabase.from("gincana_provas").update({ valor_inicial: valor }).eq("id", provaId);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar(provaRes.data.gincana_id as string);
+  return { ok: true };
+}
