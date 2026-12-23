@@ -391,18 +391,10 @@ function ArremateDoHistorico({ c }: { c: CobrancaDaCarteira }) {
   );
 }
 
-/** O passo dos botões de lance rápido, pelo tamanho do lance. */
-function passoDoLance(base: number): number {
-  if (base < 100) return 5;
-  if (base < 1000) return 10;
-  if (base < 10000) return 50;
-  return 100;
-}
-
 /**
  * O LANCE PELO CELULAR (migration 172): o item que está no telão, o maior
- * lance e quem deu. O participante escolhe um valor (botões rápidos ou
- * digitando) e confirma; o lance vai na hora para o telão. Quando alguém cobre
+ * lance e quem deu. O participante digita o valor (com os centavos) e
+ * confirma; o lance vai na hora para o telão. Quando alguém cobre
  * o lance dele, aparece o aviso.
  */
 function LanceNoCelular({
@@ -432,13 +424,6 @@ function LanceNoCelular({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maior?.valor, maior?.meu]);
 
-  const minimo = maior ? maior.valor : item.lance_inicial;
-  const passo = passoDoLance(minimo);
-  const opcoes = maior
-    ? [minimo + passo, minimo + 2 * passo, minimo + 5 * passo]
-    : [Math.max(item.lance_inicial, passo), item.lance_inicial + passo, item.lance_inicial + 5 * passo].filter(
-        (v, i, a) => v > 0 && a.indexOf(v) === i
-      );
   const valor = parseMoney(campo);
   const baixo = valor > 0 && (maior ? valor <= maior.valor : valor < item.lance_inicial);
   const passou = valor > livre;
@@ -545,22 +530,6 @@ function LanceNoCelular({
             </div>
           ) : (
             <div className="mt-4 space-y-3">
-              <div className="grid grid-cols-3 gap-2">
-                {opcoes.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => {
-                      setCampo(formatBRLInput(v));
-                      setConfirmando(true);
-                    }}
-                    disabled={v > livre}
-                    className="h-14 rounded-2xl border-2 border-blue-200 bg-blue-50 text-base font-bold tabular-nums text-blue-800 active:scale-[0.98] disabled:opacity-40 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
-                  >
-                    {formatIlnet(v)}
-                  </button>
-                ))}
-              </div>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
@@ -570,7 +539,7 @@ function LanceNoCelular({
                     inputMode="decimal"
                     value={campo}
                     onChange={(e) => setCampo(formatBRLInput(e.target.value))}
-                    placeholder="outro valor"
+                    placeholder="0,00"
                     className="h-14 w-full rounded-2xl border border-slate-300 bg-white pl-11 pr-3 text-lg font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-500 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50"
                   />
                 </div>
