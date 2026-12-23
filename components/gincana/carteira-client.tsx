@@ -495,11 +495,7 @@ function LanceNoCelular({
             </p>
           )}
 
-          {maior?.meu ? (
-            <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              Se alguém cobrir, você fica sabendo aqui e pode dar outro lance.
-            </p>
-          ) : livre < (maior ? maior.valor + 0.01 : item.lance_inicial) ? (
+          {livre < (maior ? maior.valor + 0.01 : item.lance_inicial) ? (
             <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
               Sua carteira ({formatIlnet(livre)}) não alcança o próximo lance.
             </p>
