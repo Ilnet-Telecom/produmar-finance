@@ -3322,6 +3322,8 @@ export interface GincanaProva {
   telao_token?: string | null;
   /** Só no leilão: o item que o telão mostra agora (migration 170). */
   item_no_telao?: string | null;
+  /** As instruções da prova, em texto livre (migration 178). */
+  observacao?: string | null;
   /** No leilão: o participante pode dar lance pelo celular (migration 177). */
   lance_pelo_celular?: boolean;
   /** Só no bingo: quantos números o bingo tem, de 1 até este (migration 174). */

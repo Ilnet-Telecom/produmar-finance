@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Pencil, RotateCcw, Trash2, Trophy } from "lucide-react";
+import { Check, ClipboardList, Pencil, RotateCcw, Trash2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { formatIlnet } from "@/lib/gincana";
 import {
   apagarProva,
+  mudarObservacao,
   zerarLeilao,
   estadoDaProva,
   salvarPontos,
@@ -121,6 +122,9 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
         </p>
       )}
 
+      {/* as instruções da prova (migration 178) */}
+      <ObservacaoDaProva provaId={prova.id} observacao={prova.observacao ?? null} atualizar={atualizar} />
+
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
       {bingo && <BingoSorteio estado={estado} atualizar={atualizar} />}
 
@@ -175,6 +179,160 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
         onFeito={atualizar}
       />
     </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A OBSERVAÇÃO DA PROVA — as instruções: como se joga, as regras, o material
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ObservacaoDaProva({
+  provaId,
+  observacao,
+  atualizar,
+}: {
+  provaId: string;
+  observacao: string | null;
+  atualizar: () => Promise<void>;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const tem = !!observacao?.trim();
+  return (
+    <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+          <ClipboardList className="h-5 w-5 text-blue-600" /> Instruções da prova
+        </h2>
+        <Button variant="outline" className="h-10" onClick={() => setAberto(true)}>
+          <Pencil className="h-4 w-4" /> {tem ? "Corrigir" : "Escrever"}
+        </Button>
+      </div>
+      {tem ? (
+        <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-slate-700 dark:text-slate-200">{observacao}</p>
+      ) : (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Sem observação. Toque em “Escrever” para pôr as instruções: como se joga, as regras, o material, quem ganha.
+        </p>
+      )}
+      <ObservacaoDialog
+        aberto={aberto}
+        provaId={provaId}
+        observacao={observacao ?? ""}
+        onClose={() => setAberto(false)}
+        onFeito={atualizar}
+      />
+    </section>
+  );
+}
+
+type CampoObs = "obs";
+const PASSOS_OBS: PassoDef<CampoObs>[] = [
+  {
+    campo: "obs",
+    secao: "Observação",
+    pergunta: "Observação: as instruções da prova",
+    tipo: "longo",
+    placeholder: "ex: Cada equipe manda 2 pessoas. Ganha quem chegar primeiro. Material: sacos de ráfia.",
+    dica: "Em branco: a prova fica sem observação.",
+  },
+];
+
+function ObservacaoDialog({
+  aberto,
+  provaId,
+  observacao,
+  onClose,
+  onFeito,
+}: {
+  aberto: boolean;
+  provaId: string;
+  observacao: string;
+  onClose: () => void;
+  onFeito: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<Record<CampoObs, string>>({ obs: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados({ obs: observacao });
+    setErro(null);
+    // só ao abrir: a tela se atualizando por trás não pode apagar o que se digita
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const fluxo = usePassoAPasso(PASSOS_OBS, dados, aberto, false);
+  const { passo, passos, idx } = fluxo;
+
+  function salvar() {
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await mudarObservacao(provaId, dados.obs));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+              <ClipboardList className="h-4 w-4" />
+            </span>
+            Instruções da prova
+          </DialogTitle>
+        </DialogHeader>
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados.obs}
+            onMudar={(v) => setDados({ obs: v.slice(0, 4000) })}
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos
+              passos={passos}
+              dados={dados}
+              onEditar={fluxo.editar}
+              avisoEmBranco="Em branco: a prova fica sem observação. Toque para escrever."
+            />
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending}
+                className={cn(FOOTER_SUBMIT, "h-11 sm:h-10")}
+              >
+                {isPending ? "Salvando..." : "Salvar"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

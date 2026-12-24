@@ -229,7 +229,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
 // NOVA PROVA — o nome, o tipo e, no leilão, quanto cada um recebe
 // ─────────────────────────────────────────────────────────────────────────────
 
-type CampoProva = "nome" | "tipo" | "valor" | "total";
+type CampoProva = "nome" | "tipo" | "valor" | "total" | "obs";
 type DadosProva = Record<CampoProva, string>;
 
 const PASSOS_PROVA: PassoDef<CampoProva>[] = [
@@ -276,9 +276,17 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
     quando: (d) => d.tipo === "bingo",
     dica: "O sorteio vai de 1 até este número. O bingo comum tem 75 (B-I-N-G-O) ou 90.",
   },
+  {
+    campo: "obs",
+    secao: "Observação",
+    pergunta: "Observação: as instruções da prova",
+    tipo: "longo",
+    placeholder: "ex: Cada equipe manda 2 pessoas. Ganha quem chegar primeiro. Material: sacos de ráfia.",
+    dica: "Como se joga, as regras, o material, quem ganha. Pode deixar em branco e escrever depois, na tela da prova.",
+  },
 ];
 
-const PROVA_VAZIA: DadosProva = { nome: "", tipo: "", valor: "2.617,00", total: "75" };
+const PROVA_VAZIA: DadosProva = { nome: "", tipo: "", valor: "2.617,00", total: "75", obs: "" };
 
 function NovaProvaDialog({
   aberto,
@@ -327,6 +335,7 @@ function NovaProvaDialog({
         tipo,
         valorInicial: tipo === "leilao" ? parseMoney(dados.valor) : undefined,
         bingoTotal: tipo === "bingo" ? Number(dados.total) : undefined,
+        observacao: dados.obs,
       });
       const falha = actionError(r);
       if (falha || !("id" in r)) {

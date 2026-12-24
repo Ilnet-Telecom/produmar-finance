@@ -83,7 +83,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 177 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 178 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -283,6 +283,8 @@ export async function criarProva(input: {
   valorInicial?: number;
   /** Só no bingo: quantos números. */
   bingoTotal?: number;
+  /** As instruções da prova (migration 178). */
+  observacao?: string;
 }): Promise<ComId> {
   const nome = limparNome(input.nome, 80);
   if (!nome) return { error: "Escreva o nome da prova." };
@@ -300,6 +302,10 @@ export async function criarProva(input: {
     if (!Number.isFinite(valor) || valor <= 0)
       return { error: "Informe quanto cada participante recebe para o leilão." };
   }
+
+  const observacao = limparObservacao(input.observacao);
+  if (observacao && observacao.length > MAX_OBSERVACAO)
+    return { error: `A observação passou de ${MAX_OBSERVACAO} letras. Encurte um pouco.` };
 
   const supabase = createClient();
   const { data: ultima, error: errU } = await supabase
@@ -320,6 +326,8 @@ export async function criarProva(input: {
       valor_inicial: valor,
       bingo_total: total,
       ordem: Number(ultima?.ordem ?? 0) + 1,
+      // só manda a coluna quando tem texto: a prova sem observação entra mesmo sem a migration 178
+      ...(observacao ? { observacao } : {}),
     })
     .select("id")
     .single();
@@ -854,6 +862,33 @@ export async function zerarLeilao(provaId: string): Promise<Simples> {
   await supabase.from("gincana_premios").update({ lancado_em: null, leilao_id: null }).eq("leilao_id", provaId);
 
   revalidar(prova.gincana_id as string);
+  return { ok: true };
+}
+
+const MAX_OBSERVACAO = 4000;
+
+/** O texto das instruções: tira os espaços das pontas e as linhas em branco a mais. */
+function limparObservacao(bruto: string | null | undefined): string | null {
+  const t = (bruto ?? "").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return t || null;
+}
+
+/** Escreve ou corrige a observação (as instruções) da prova (migration 178). */
+export async function mudarObservacao(provaId: string, texto: string): Promise<Simples> {
+  const observacao = limparObservacao(texto);
+  if (observacao && observacao.length > MAX_OBSERVACAO)
+    return { error: `A observação passou de ${MAX_OBSERVACAO} letras. Encurte um pouco.` };
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data, error } = await supabase
+    .from("gincana_provas")
+    .update({ observacao })
+    .eq("id", provaId)
+    .select("id, gincana_id");
+  if (error) return { error: erroDaGincana(error) };
+  if (!data || data.length === 0) return { error: "Prova não encontrada." };
+  revalidar(data[0].gincana_id as string);
   return { ok: true };
 }
 
