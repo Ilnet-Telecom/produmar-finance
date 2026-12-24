@@ -54,7 +54,7 @@ function aparelhoDoCookie(): string | null {
 export async function estadoDaPresenca(token: string): Promise<EstadoDaPresenca | { error: string }> {
   let admin: Admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O sistema está sem conexão com o banco. Avise o organizador." };
   }
@@ -104,7 +104,7 @@ export async function registrarChegada(
 ): Promise<{ ok: true; chegada: ChegadaRegistrada } | { error: string }> {
   let admin: Admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O sistema está sem conexão com o banco. Avise o organizador." };
   }
