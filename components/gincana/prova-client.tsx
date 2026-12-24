@@ -31,6 +31,7 @@ import { AvisoDeErro, AvisoSemRede, TIPOS_DE_PROVA, formatarPontos, useAtualizac
 import { LeilaoCaixa } from "./leilao-client";
 import { BingoSorteio } from "./bingo-client";
 import { BotaoVoltar } from "./botao-voltar";
+import { PremiosDaProva } from "./equipes-client";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UMA PROVA DA GINCANA (migration 165)
@@ -47,7 +48,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { prova, participantes, pontos } = estado;
+  const { prova, participantes, pontos, membros, premios } = estado;
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
@@ -98,6 +99,17 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
           pontos={pontos}
           leilao={leilao}
           onLancar={() => setLancar(true)}
+        />
+      )}
+
+      {/* o prêmio em IL$ da prova: dividido entre os membros da equipe (migration 176) */}
+      {!leilao && (
+        <PremiosDaProva
+          provaId={prova.id}
+          equipes={participantes}
+          membros={membros}
+          premios={premios}
+          atualizar={atualizar}
         />
       )}
 
@@ -168,7 +180,7 @@ function PontosDaProva({
         <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
           {leilao
             ? "Se o leilão também der pontos, lance aqui — eles entram no placar da gincana."
-            : "Quando a prova acabar, toque em “Lançar pontos”: o sistema pergunta quanto cada participante fez, um por vez."}
+            : "Quando a prova acabar, toque em “Lançar pontos”: o sistema pergunta quanto cada equipe fez, uma por vez."}
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">

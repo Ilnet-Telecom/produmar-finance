@@ -12,6 +12,8 @@ import type {
   GincanaCredito,
   GincanaItem,
   GincanaLance,
+  GincanaMembro,
+  GincanaPremio,
   GincanaParticipante,
   GincanaPonto,
   GincanaProva,
@@ -41,6 +43,10 @@ export interface EstadoDaGincana {
   participantes: GincanaParticipante[];
   provas: GincanaProva[];
   pontos: GincanaPonto[];
+  /** Os membros das equipes (migration 176). */
+  membros: GincanaMembro[];
+  /** Os prêmios em IL$ das equipes nas provas (migration 176). */
+  premios: GincanaPremio[];
 }
 
 /** A tela de uma prova: os pontos dela e, no leilão, as cobranças. */
@@ -60,6 +66,10 @@ export interface EstadoDaProva {
   /** As cartelas do bingo cadastradas (migration 175). */
   cartelas: GincanaBingoCartela[];
   pontos: GincanaPonto[];
+  /** Os membros das equipes da gincana (migration 176). */
+  membros: GincanaMembro[];
+  /** Os prêmios em IL$ desta prova (migration 176). */
+  premios: GincanaPremio[];
 }
 
 function erroDaGincana(error: { code?: string; message: string }): string {
@@ -73,7 +83,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 175 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 176 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -231,18 +241,22 @@ export async function apagarGincana(id: string): Promise<Simples> {
 /** Tudo da gincana, para a tela (e o placar) se atualizar sozinha. */
 export async function estadoDaGincana(id: string): Promise<EstadoDaGincana | { error: string }> {
   const supabase = createClient();
-  const [gRes, partRes, provRes, ptsRes] = await Promise.all([
+  const [gRes, partRes, provRes, ptsRes, memRes, preRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", id).single(),
     supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("gincana_id", id).is("prova_id", null).order("ordem"),
     supabase.from("gincana_provas").select("*").eq("gincana_id", id).order("ordem").order("created_at"),
     supabase.from("gincana_pontos").select("id, gincana_id, prova_id, participante_id, pontos").eq("gincana_id", id),
+    supabase.from("gincana_membros").select("*").eq("gincana_id", id).order("ordem").order("created_at"),
+    supabase.from("gincana_premios").select("*").eq("gincana_id", id).order("created_at"),
   ]);
-  const erro = gRes.error ?? partRes.error ?? provRes.error ?? ptsRes.error;
+  const erro = gRes.error ?? partRes.error ?? provRes.error ?? ptsRes.error ?? memRes.error ?? preRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
     participantes: (partRes.data as GincanaParticipante[]) ?? [],
     provas: ((provRes.data as GincanaProva[]) ?? []).map(normalizarProva),
+    membros: (memRes.data as GincanaMembro[]) ?? [],
+    premios: ((preRes.data as GincanaPremio[]) ?? []).map((p) => ({ ...p, valor: Number(p.valor) })),
     pontos: ((ptsRes.data as GincanaPonto[]) ?? []).map((p) => ({ ...p, pontos: Number(p.pontos) })),
   };
 }
@@ -404,7 +418,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
 
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
-  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes] = await Promise.all([
+  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes, memRes, preRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
@@ -433,8 +447,14 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     bingo
       ? supabase.from("gincana_bingo_cartelas").select("id, prova_id, identificacao, numeros, created_at").eq("prova_id", provaId).order("created_at")
       : Promise.resolve({ data: [], error: null }),
+    leilao
+      ? Promise.resolve({ data: [], error: null })
+      : supabase.from("gincana_membros").select("*").eq("gincana_id", gincanaId).order("ordem").order("created_at"),
+    leilao
+      ? Promise.resolve({ data: [], error: null })
+      : supabase.from("gincana_premios").select("*").eq("prova_id", provaId),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error ?? memRes.error ?? preRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
@@ -446,6 +466,8 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     lances: ((lRes.data as GincanaLance[]) ?? []).map((l) => ({ ...l, valor: Number(l.valor) })),
     bolas: ((bRes.data as GincanaBingoBola[]) ?? []).map((b) => ({ ...b, numero: Number(b.numero), ordem: Number(b.ordem) })),
     cartelas: ((ctRes.data as GincanaBingoCartela[]) ?? []).map((c) => ({ ...c, numeros: (c.numeros ?? []).map(Number) })),
+    membros: (memRes.data as GincanaMembro[]) ?? [],
+    premios: ((preRes.data as GincanaPremio[]) ?? []).map((p) => ({ ...p, valor: Number(p.valor) })),
     pontos: ((ptsRes.data as GincanaPonto[]) ?? []).map((p) => ({ ...p, pontos: Number(p.pontos) })),
   };
 }
@@ -1042,4 +1064,133 @@ export async function apagarCartela(id: string): Promise<Simples> {
   if (error) return { error: erroDaGincana(error) };
   revalidar();
   return { ok: true };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AS EQUIPES, OS MEMBROS E O PRÊMIO EM IL$ DAS PROVAS (migration 176)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mais um membro na equipe. */
+export async function adicionarMembro(equipeId: string, nomeBruto: string): Promise<Simples> {
+  const nome = limparNome(nomeBruto);
+  if (!nome) return { error: "Escreva o nome do membro." };
+  const supabase = createClient();
+  const { data: equipe, error: errE } = await supabase
+    .from("gincana_participantes")
+    .select("gincana_id, prova_id")
+    .eq("id", equipeId)
+    .single();
+  if (errE || !equipe) return { error: erroDaGincana(errE ?? { message: "Equipe não encontrada" }) };
+  if (equipe.prova_id) return { error: "Isto não é uma equipe da gincana." };
+  const { data: ultimo } = await supabase
+    .from("gincana_membros")
+    .select("ordem")
+    .eq("equipe_id", equipeId)
+    .order("ordem", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { error } = await supabase.from("gincana_membros").insert({
+    gincana_id: equipe.gincana_id,
+    equipe_id: equipeId,
+    nome,
+    ordem: Number(ultimo?.ordem ?? 0) + 1,
+  });
+  if (error?.code === "23505") return { error: `${nome} já é membro desta equipe.` };
+  if (error) return { error: erroDaGincana(error) };
+  revalidar(equipe.gincana_id as string);
+  return { ok: true };
+}
+
+export async function removerMembro(id: string): Promise<Simples> {
+  const supabase = createClient();
+  const { error } = await supabase.from("gincana_membros").delete().eq("id", id);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+/**
+ * O prêmio em IL$ de cada equipe nesta prova: equipe → valor. Em branco tira o
+ * prêmio. O prêmio que já foi lançado no caixa do leilão não muda mais.
+ */
+export async function salvarPremios(input: {
+  provaId: string;
+  premios: Record<string, number | null>;
+}): Promise<Simples> {
+  const supabase = createClient();
+  const { data: prova, error: errP } = await supabase
+    .from("gincana_provas")
+    .select("id, gincana_id, tipo")
+    .eq("id", input.provaId)
+    .single();
+  if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Prova não encontrada" }) };
+  if (prova.tipo === "leilao") return { error: "O leilão não dá prêmio." };
+
+  const [{ data: equipes, error: errE }, { data: atuais, error: errA }] = await Promise.all([
+    supabase.from("gincana_participantes").select("id").eq("gincana_id", prova.gincana_id).is("prova_id", null),
+    supabase.from("gincana_premios").select("equipe_id, valor, lancado_em").eq("prova_id", prova.id),
+  ]);
+  if (errE || errA) return { error: erroDaGincana((errE ?? errA)!) };
+  const daGincana = new Set((equipes ?? []).map((e) => e.id as string));
+  const lancados = new Set((atuais ?? []).filter((a) => a.lancado_em).map((a) => a.equipe_id as string));
+
+  const gravar: { gincana_id: string; prova_id: string; equipe_id: string; valor: number }[] = [];
+  const tirar: string[] = [];
+  for (const [equipeId, bruto] of Object.entries(input.premios)) {
+    if (!daGincana.has(equipeId) || lancados.has(equipeId)) continue;
+    const valor = bruto == null ? 0 : centavos(bruto);
+    if (!Number.isFinite(valor) || valor < 0) return { error: "Valor de prêmio inválido." };
+    if (valor === 0) tirar.push(equipeId);
+    else gravar.push({ gincana_id: prova.gincana_id as string, prova_id: prova.id as string, equipe_id: equipeId, valor });
+  }
+  if (gravar.length > 0) {
+    const { error } = await supabase.from("gincana_premios").upsert(gravar, { onConflict: "prova_id,equipe_id" });
+    if (error) return { error: erroDaGincana(error) };
+  }
+  if (tirar.length > 0) {
+    const { error } = await supabase
+      .from("gincana_premios")
+      .delete()
+      .eq("prova_id", prova.id)
+      .in("equipe_id", tirar)
+      .is("lancado_em", null);
+    if (error) return { error: erroDaGincana(error) };
+  }
+  revalidar(prova.gincana_id as string);
+  return { ok: true };
+}
+
+export interface ResultadoDoLancamento {
+  lancados: number;
+  total: number;
+  creditos: number;
+  sem_membros: string[];
+  novos: string[];
+}
+
+/**
+ * Lança no caixa do leilão os prêmios que estão esperando: cada prêmio é
+ * dividido entre os membros da equipe e vira dinheiro adicionado na carteira
+ * de cada um. Quem não está no leilão entra nele pelo nome.
+ */
+export async function lancarPremiosNoLeilao(
+  leilaoId: string
+): Promise<{ ok: true; resultado: ResultadoDoLancamento } | { error: string }> {
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data, error } = await supabase.rpc("gincana_lancar_premios", { p_leilao: leilaoId });
+  if (error) return { error: erroDaGincana(error) };
+  const r = (data ?? {}) as Partial<ResultadoDoLancamento>;
+  revalidar();
+  return {
+    ok: true,
+    resultado: {
+      lancados: Number(r.lancados ?? 0),
+      total: Number(r.total ?? 0),
+      creditos: Number(r.creditos ?? 0),
+      sem_membros: r.sem_membros ?? [],
+      novos: r.novos ?? [],
+    },
+  };
 }

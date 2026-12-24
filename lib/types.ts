@@ -3383,6 +3383,29 @@ export interface GincanaCredito {
   created_at: string;
 }
 
+/** Um membro de uma equipe da gincana (migration 176). */
+export interface GincanaMembro {
+  id: string;
+  gincana_id: string;
+  equipe_id: string;
+  nome: string;
+  ordem: number;
+  created_at: string;
+}
+
+/** O prêmio em IL$ de uma equipe numa prova; dividido entre os membros (migration 176). */
+export interface GincanaPremio {
+  id: string;
+  gincana_id: string;
+  prova_id: string;
+  equipe_id: string;
+  valor: number;
+  /** Quando foi lançado no caixa do leilão; nulo = esperando. */
+  lancado_em: string | null;
+  leilao_id: string | null;
+  created_at: string;
+}
+
 /** Um lance do leilão: quem deu e quanto, num item (migration 170). */
 export interface GincanaLance {
   id: string;

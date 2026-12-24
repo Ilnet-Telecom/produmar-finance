@@ -26,10 +26,9 @@ import {
   apagarGincana,
   criarProva,
   estadoDaGincana,
-  removerParticipante,
   type EstadoDaGincana,
 } from "@/app/(app)/gincana/actions";
-import type { GincanaParticipante, GincanaProvaTipo } from "@/lib/types";
+import type { GincanaProvaTipo } from "@/lib/types";
 import {
   AvisoDeErro,
   AvisoSemRede,
@@ -39,9 +38,10 @@ import {
   useAtualizacao,
 } from "./compartilhado";
 import { BotaoVoltar } from "./botao-voltar";
+import { EquipesSecao, PremiosSecao } from "./equipes-client";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A GINCANA (migration 165): o placar, as provas e os participantes
+// A GINCANA (migration 165): o placar, as provas, as equipes e os prêmios
 // ─────────────────────────────────────────────────────────────────────────────
 // Cada prova abre a sua tela: a prova com pontos lança quanto cada um fez; o
 // leilão abre o caixa do leiloeiro. O placar soma os pontos de todas as provas
@@ -58,11 +58,10 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
   const gincanaId = inicial.gincana.id;
   const { estado, semRede, atualizar } = useAtualizacao(inicial, () => estadoDaGincana(gincanaId));
   const [novaProva, setNovaProva] = useState(false);
-  const [novoParticipante, setNovoParticipante] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const { gincana, participantes, provas, pontos } = estado;
+  const { gincana, participantes, provas, pontos, membros, premios } = estado;
   const placar = useMemo(() => montarPlacar(participantes, pontos), [participantes, pontos]);
   const temPontos = pontos.some((p) => Number(p.pontos) !== 0);
   const provasComPontos = useMemo(() => {
@@ -70,16 +69,6 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
     for (const p of pontos) if (Number(p.pontos) !== 0) s.add(p.prova_id);
     return s;
   }, [pontos]);
-
-  function tirar(p: GincanaParticipante) {
-    if (!confirm(`Tirar ${p.nome} da gincana?`)) return;
-    setErro(null);
-    startTransition(async () => {
-      const falha = actionError(await removerParticipante(p.id));
-      if (falha) setErro(falha);
-      await atualizar();
-    });
-  }
 
   function recomecar() {
     if (
@@ -166,7 +155,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
           <h1 className="text-xl font-medium text-produmar-800 dark:text-slate-100">Gincana</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {provas.length} {provas.length === 1 ? "prova" : "provas"} · {participantes.length}{" "}
-            {participantes.length === 1 ? "participante" : "participantes"}
+            {participantes.length === 1 ? "equipe" : "equipes"}
           </p>
         </div>
         <Button onClick={() => setNovaProva(true)} className="h-12 bg-blue-700 px-5 text-base hover:bg-blue-800">
@@ -186,7 +175,7 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         </h2>
         {!temPontos ? (
           <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            Ninguém pontuou ainda. Abra uma prova e lance os pontos de cada participante.
+            Nenhuma equipe pontuou ainda. Abra uma prova e lance os pontos de cada equipe.
           </p>
         ) : (
           <ol className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
@@ -214,40 +203,11 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
         )}
       </section>
 
-      {/* Os participantes da gincana (o leilão tem os dele, cadastrados lá dentro) */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold text-slate-800 dark:text-slate-100">Participantes</h2>
-          <Button variant="outline" className="h-10" onClick={() => setNovoParticipante(true)}>
-            <UserPlus className="h-4 w-4" /> Incluir
-          </Button>
-        </div>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Quem disputa as provas com pontos. O leilão é uma brincadeira à parte: os participantes dele
-          são cadastrados dentro do leilão.
-        </p>
-        {participantes.length === 0 && (
-          <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            Nenhum participante ainda. Toque em “Incluir” para cadastrar cada pessoa ou equipe.
-          </p>
-        )}
-        <ul className={cn("divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900", participantes.length === 0 && "hidden")}>
-          {participantes.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
-              <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{p.nome}</span>
-              <button
-                type="button"
-                onClick={() => tirar(p)}
-                disabled={isPending}
-                aria-label={`Tirar ${p.nome} da gincana`}
-                className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {/* Os prêmios em IL$ esperando para ir ao caixa do leilão (migration 176) */}
+      <PremiosSecao equipes={participantes} membros={membros} provas={provas} premios={premios} atualizar={atualizar} />
+
+      {/* As equipes e os membros (o leilão tem os participantes dele, cadastrados lá dentro) */}
+      <EquipesSecao gincanaId={gincana.id} equipes={participantes} membros={membros} atualizar={atualizar} />
 
       <div className="pt-4">
         <button
@@ -261,12 +221,6 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
       </div>
 
       <NovaProvaDialog aberto={novaProva} gincanaId={gincana.id} onClose={() => setNovaProva(false)} />
-      <NovoParticipanteDialog
-        aberto={novoParticipante}
-        gincanaId={gincana.id}
-        onClose={() => setNovoParticipante(false)}
-        onFeito={atualizar}
-      />
     </div>
   );
 }
@@ -290,7 +244,7 @@ const PASSOS_PROVA: PassoDef<CampoProva>[] = [
       { valor: "leilao", label: "Leilão com dinheiro de brincadeira" },
       { valor: "bingo", label: "Bingo com sorteio no telão" },
     ],
-    dica: "Na prova com pontos você lança quanto cada um fez. O leilão é uma brincadeira à parte: tem os participantes dele, cada um com uma carteira no celular.",
+    dica: "Na prova com pontos você lança quanto cada equipe fez e o prêmio em IL$. O leilão é uma brincadeira à parte: tem os participantes dele, cada um com uma carteira no celular.",
   },
   {
     campo: "nome",
@@ -457,7 +411,7 @@ const PASSOS_NOVO: PassoDef<CampoNovo>[] = [
     tipo: "texto",
     maiusculo: true,
     obrigatorio: true,
-    placeholder: "ex: Maria ou Equipe Azul",
+    placeholder: "ex: MARIA",
   },
 ];
 
