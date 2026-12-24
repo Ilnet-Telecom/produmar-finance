@@ -826,6 +826,37 @@ export async function levarAoTelao(provaId: string, itemId: string | null): Prom
   return { ok: true };
 }
 
+/**
+ * Zera o leilão para começar do zero: apaga os participantes e os itens dele.
+ * Junto vão os lances, as cobranças (o caixa) e o dinheiro adicionado. Ficam o
+ * leilão, o valor de cada carteira e o link do telão. O prêmio das provas que
+ * tinha sido lançado neste leilão volta a esperar, para ser lançado de novo.
+ */
+export async function zerarLeilao(provaId: string): Promise<Simples> {
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data: prova, error: errP } = await supabase
+    .from("gincana_provas")
+    .select("id, gincana_id, tipo")
+    .eq("id", provaId)
+    .single();
+  if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Leilão não encontrado" }) };
+  if (prova.tipo !== "leilao") return { error: "Esta prova não é um leilão." };
+
+  // os participantes levam os lances, as cobranças e o dinheiro adicionado
+  const { error: errPart } = await supabase.from("gincana_participantes").delete().eq("prova_id", provaId);
+  if (errPart) return { error: erroDaGincana(errPart) };
+  const { error: errIt } = await supabase.from("gincana_itens").delete().eq("prova_id", provaId);
+  if (errIt) return { error: erroDaGincana(errIt) };
+  await supabase.from("gincana_provas").update({ item_no_telao: null }).eq("id", provaId);
+  // o prêmio lançado aqui perdeu o dinheiro: volta a esperar (sem a migration 176, nada a fazer)
+  await supabase.from("gincana_premios").update({ lancado_em: null, leilao_id: null }).eq("leilao_id", provaId);
+
+  revalidar(prova.gincana_id as string);
+  return { ok: true };
+}
+
 /** Liga ou desliga o lance pelo celular neste leilão (migration 177). */
 export async function mudarLancePeloCelular(provaId: string, ligado: boolean): Promise<Simples> {
   const supabase = createClient();

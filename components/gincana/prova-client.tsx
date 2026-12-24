@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Pencil, Trash2, Trophy } from "lucide-react";
+import { Check, Pencil, RotateCcw, Trash2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { formatIlnet } from "@/lib/gincana";
 import {
   apagarProva,
+  zerarLeilao,
   estadoDaProva,
   salvarPontos,
   type EstadoDaProva,
@@ -52,6 +53,32 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
+
+  const [zerado, setZerado] = useState<string | null>(null);
+
+  /** O leilão de novo do zero: some quem participou e o que foi leiloado. */
+  function zerar() {
+    const nItens = estado.itens.length;
+    const nPart = participantes.length;
+    if (
+      !confirm(
+        `Zerar o leilão "${prova.nome}" e começar do zero?\n\nSomem os ${nItens} ${nItens === 1 ? "item" : "itens"} e os ${nPart} ${nPart === 1 ? "participante" : "participantes"}, com os lances, o caixa e o dinheiro adicionado. Os links das carteiras deixam de valer.\n\nFica o leilão, com o valor de cada carteira e o link do telão. Não tem volta.`
+      )
+    )
+      return;
+    setErro(null);
+    setZerado(null);
+    startTransition(async () => {
+      const falha = actionError(await zerarLeilao(prova.id));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      await atualizar();
+      setZerado("Leilão zerado. Cadastre os itens e os participantes de verdade.");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
 
   function apagar() {
     const oQueSome = leilao
@@ -88,6 +115,11 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
 
       <AvisoSemRede semRede={semRede} />
       <AvisoDeErro erro={erro} onFechar={() => setErro(null)} />
+      {zerado && (
+        <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
+          <Check className="mt-0.5 h-4 w-4 flex-shrink-0" /> {zerado}
+        </p>
+      )}
 
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
       {bingo && <BingoSorteio estado={estado} atualizar={atualizar} />}
@@ -113,7 +145,17 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
         />
       )}
 
-      <div className="pt-4">
+      <div className="space-y-3 pt-4">
+        {leilao && (
+          <button
+            type="button"
+            onClick={zerar}
+            disabled={isPending}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-red-200 bg-white text-base font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-900/50 dark:bg-slate-900 dark:text-red-400"
+          >
+            <RotateCcw className="h-5 w-5" /> {isPending ? "Zerando..." : "Zerar o leilão (apagar itens e participantes)"}
+          </button>
+        )}
         <button
           type="button"
           onClick={apagar}
