@@ -57,6 +57,8 @@ export interface LeilaoAoVivo {
   arremate: { nome: string; valor: number; meu: boolean; pago: boolean } | null;
   /** O que a carteira ainda pode gastar (saldo − o já cobrado esperando pagamento). */
   livre: number;
+  /** O leiloeiro deixou dar lance pelo celular (migration 177). */
+  lancePeloCelular: boolean;
 }
 
 export interface EstadoDaCarteira {
@@ -101,8 +103,11 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
   const [gRes, provRes, cRes, ptsRes, crRes] = await Promise.all([
     admin.from("gincanas").select("nome").eq("id", p.gincana_id).single(),
     p.prova_id
-      ? admin.from("gincana_provas").select("id, nome, valor_inicial, item_no_telao").eq("id", p.prova_id).eq("tipo", "leilao")
-      : Promise.resolve({ data: [] as { id: string; nome: string; valor_inicial: number; item_no_telao: string | null }[], error: null }),
+      ? admin.from("gincana_provas").select("*").eq("id", p.prova_id).eq("tipo", "leilao")
+      : Promise.resolve({
+          data: [] as { id: string; nome: string; valor_inicial: number; item_no_telao: string | null; lance_pelo_celular?: boolean }[],
+          error: null,
+        }),
     admin
       .from("gincana_cobrancas")
       .select("id, prova_id, item, valor, situacao, pago_pelo, pago_em, created_at")
@@ -153,7 +158,7 @@ export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira 
 async function leilaoAoVivo(
   admin: ReturnType<typeof createAdminClient>,
   p: Participante,
-  prova: { id: string; item_no_telao: string | null } | null,
+  prova: { id: string; item_no_telao: string | null; lance_pelo_celular?: boolean } | null,
   leilao: LeilaoDaCarteira | null,
   cobrancas: CobrancaDaCarteira[]
 ): Promise<LeilaoAoVivo | null> {
@@ -203,6 +208,8 @@ async function leilaoAoVivo(
       : null,
     // o saldo menos o que já está cobrado esperando pagamento
     livre: Math.round((leilao.saldo - (comprometido - pago)) * 100) / 100,
+    // sem a migration 177 a coluna não vem: fica ligado, como era
+    lancePeloCelular: prova.lance_pelo_celular !== false,
   };
 }
 
@@ -227,6 +234,13 @@ export async function ofertarLance(
   const v = Math.round(Number(valor) * 100) / 100;
   if (!Number.isFinite(v) || v <= 0) return { error: "Informe o valor do lance." };
   if (v > 9_999_999) return { error: "Valor grande demais." };
+
+  // o leiloeiro pode desligar o lance pelo celular (migration 177)
+  if (p.prova_id) {
+    const { data: leilao } = await admin.from("gincana_provas").select("*").eq("id", p.prova_id).maybeSingle();
+    if (leilao && (leilao as { lance_pelo_celular?: boolean }).lance_pelo_celular === false)
+      return { error: "O leiloeiro desligou o lance pelo celular. Levante a mão para dar o seu lance." };
+  }
 
   const { data, error } = await admin.rpc("gincana_dar_lance", {
     p_participante: p.id,

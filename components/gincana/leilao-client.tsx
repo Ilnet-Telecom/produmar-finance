@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Coins, Copy, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Trash2, Tv, UserPlus, Users, Wallet, X } from "lucide-react";
+import { Check, Coins, Copy, Gavel, Hourglass, Loader2, Package, Pencil, Plus, QrCode, Smartphone, Trash2, Tv, UserPlus, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,6 +29,7 @@ import {
   desfazerDinheiro,
   desfazerLance,
   levarAoTelao,
+  mudarLancePeloCelular,
   mudarValorInicial,
   receberNoCaixa,
   salvarItem,
@@ -151,6 +152,27 @@ export function LeilaoCaixa({
     startTransition(async () => {
       const falha = actionError(await levarAoTelao(prova.id, itemId));
       if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
+
+  // liga/desliga o lance pelo celular (migration 177): o botão muda na hora
+  const [celularLigado, setCelularLigado] = useState<boolean | null>(null);
+  const lanceNoCelular = celularLigado ?? prova.lance_pelo_celular !== false;
+  useEffect(() => {
+    setCelularLigado(null);
+  }, [prova.lance_pelo_celular]);
+
+  function trocarLanceNoCelular() {
+    const ligar = !lanceNoCelular;
+    setErro(null);
+    setCelularLigado(ligar);
+    startTransition(async () => {
+      const falha = actionError(await mudarLancePeloCelular(prova.id, ligar));
+      if (falha) {
+        setErro(falha);
+        setCelularLigado(null);
+      }
       await atualizar();
     });
   }
@@ -279,6 +301,47 @@ export function LeilaoCaixa({
             </div>
           )}
         </div>
+        {/* lance pelo celular: o leiloeiro liga e desliga (migration 177) */}
+        <div
+          className={cn(
+            "flex items-center gap-3 rounded-xl border p-3",
+            lanceNoCelular
+              ? "border-emerald-200 bg-white dark:border-emerald-900/50 dark:bg-slate-900"
+              : "border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+          )}
+        >
+          <Smartphone className={cn("h-6 w-6 flex-shrink-0", lanceNoCelular ? "text-emerald-600" : "text-slate-400")} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold text-slate-800 dark:text-slate-100">
+              Lance pelo celular: {lanceNoCelular ? "ligado" : "desligado"}
+            </span>
+            <span className="block text-sm text-slate-500 dark:text-slate-400">
+              {lanceNoCelular
+                ? "Os participantes dão lance pela carteira, no celular."
+                : "O celular só mostra o item e o maior lance. Você registra os lances aqui."}
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={lanceNoCelular}
+            aria-label={lanceNoCelular ? "Desligar o lance pelo celular" : "Ligar o lance pelo celular"}
+            onClick={trocarLanceNoCelular}
+            disabled={isPending}
+            className={cn(
+              "relative h-9 w-16 flex-shrink-0 rounded-full transition-colors disabled:opacity-60",
+              lanceNoCelular ? "bg-emerald-600" : "bg-slate-400 dark:bg-slate-600"
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all",
+                lanceNoCelular ? "left-8" : "left-1"
+              )}
+            />
+          </button>
+        </div>
+
         {!itemNoTelao ? (
           <p className="text-sm text-slate-600 dark:text-slate-300">
             Abra o telão no computador ligado ao projetor ou à TV. Depois toque no botão{" "}

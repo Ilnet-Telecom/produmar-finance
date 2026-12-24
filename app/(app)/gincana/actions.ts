@@ -83,7 +83,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 176 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 177 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -266,6 +266,8 @@ function normalizarProva(p: GincanaProva): GincanaProva {
     ...p,
     valor_inicial: p.valor_inicial == null ? null : Number(p.valor_inicial),
     bingo_total: p.bingo_total == null ? null : Number(p.bingo_total),
+    // sem a migration 177 a coluna não vem: fica ligado, como era
+    lance_pelo_celular: p.lance_pelo_celular !== false,
   };
 }
 
@@ -820,6 +822,23 @@ export async function levarAoTelao(provaId: string, itemId: string | null): Prom
   }
   const { error } = await supabase.from("gincana_provas").update({ item_no_telao: itemId }).eq("id", provaId);
   if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+/** Liga ou desliga o lance pelo celular neste leilão (migration 177). */
+export async function mudarLancePeloCelular(provaId: string, ligado: boolean): Promise<Simples> {
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data, error } = await supabase
+    .from("gincana_provas")
+    .update({ lance_pelo_celular: ligado })
+    .eq("id", provaId)
+    .eq("tipo", "leilao")
+    .select("id");
+  if (error) return { error: erroDaGincana(error) };
+  if (!data || data.length === 0) return { error: "Leilão não encontrado." };
   revalidar();
   return { ok: true };
 }

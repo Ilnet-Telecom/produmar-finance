@@ -408,7 +408,7 @@ function LanceNoCelular({
   onAviso: (a: { tipo: "ok" | "erro"; texto: string }) => void;
   onFeito: () => Promise<void>;
 }) {
-  const { item, maior, arremate, livre } = aoVivo;
+  const { item, maior, arremate, livre, lancePeloCelular } = aoVivo;
   const [campo, setCampo] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -495,7 +495,11 @@ function LanceNoCelular({
             </p>
           )}
 
-          {livre < (maior ? maior.valor + 0.01 : item.lance_inicial) ? (
+          {!lancePeloCelular ? (
+            <p className="mt-3 rounded-xl bg-slate-100 px-3 py-3 text-base font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              O leiloeiro desligou o lance pelo celular. Levante a mão para dar o seu lance.
+            </p>
+          ) : livre < (maior ? maior.valor + 0.01 : item.lance_inicial) ? (
             <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
               Sua carteira ({formatIlnet(livre)}) não alcança o próximo lance.
             </p>
