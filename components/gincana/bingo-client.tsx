@@ -585,12 +585,10 @@ function lerNumeros(v: string): number[] {
 function MarcarNumeros({
   valor,
   mudar,
-  avancar,
   total,
 }: {
   valor: string;
   mudar: (v: string) => void;
-  avancar: () => void;
   total: number;
 }) {
   const marcados = new Set(lerNumeros(valor));
@@ -627,9 +625,6 @@ function MarcarNumeros({
           </button>
         ))}
       </div>
-      <Button type="button" onClick={avancar} disabled={marcados.size === 0} className="h-11 w-full bg-emerald-600 hover:bg-emerald-700">
-        Pronto
-      </Button>
     </div>
   );
 }
@@ -687,7 +682,7 @@ function CartelaDialog({
         pergunta: "Toque nos números da cartela",
         tipo: "especial",
         obrigatorio: true,
-        especial: (valor, mudar, avancar) => <MarcarNumeros valor={valor} mudar={mudar} avancar={avancar} total={total} />,
+        especial: (valor, mudar) => <MarcarNumeros valor={valor} mudar={mudar} total={total} />,
         mostrar: (v) => {
           const ns = lerNumeros(v);
           return ns.length === 0 ? "" : `${ns.length} números: ${ns.join(", ")}`;

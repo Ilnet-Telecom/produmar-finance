@@ -211,7 +211,7 @@ export function BingoTelao({
                 style={{ animation: "bingo-pisca 1.2s ease-out infinite" }}
                 className="mt-[1.2vh] rounded-[1vw] bg-amber-400 px-[1vw] py-[1vh] text-center text-[min(3.6vw,5.5vh)] font-black text-blue-950"
               >
-                BINGO! {bingo.map((c) => c.identificacao).join(", ")}
+                BINGO! {bingo.map((c) => `CARTELA ${c.identificacao}`).join(" · ")}
               </p>
             )}
             <ul className="mt-[1.2vh] space-y-[0.8vh]">
