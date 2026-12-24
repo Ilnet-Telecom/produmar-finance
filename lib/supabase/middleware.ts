@@ -83,6 +83,9 @@ export async function updateSession(request: NextRequest) {
     // O telão do leilão (migration 170): só mostra, sem login, pelo link do
     // leilão; a página confere a chave no banco.
     path.startsWith("/telao/") ||
+    // A presença pelo QR code (migration 179): o membro registra a chegada no
+    // celular dele, sem login; a página confere a chave do QR no banco.
+    path.startsWith("/presenca/") ||
     path === "/";
 
   // Usuário não autenticado → login

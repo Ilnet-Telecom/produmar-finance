@@ -62,3 +62,89 @@ export function cartelasPerto(
         a.identificacao.localeCompare(b.identificacao, "pt-BR", { numeric: true })
     );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A PRESENÇA PELO QR — a prova de pontualidade (migration 179)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Quantos pontos vale cada uma das três disputas. */
+export const PONTOS_DA_PONTUALIDADE = 3;
+/** A segunda disputa conta quem chegou até tantos minutos antes do início. */
+export const MINUTOS_ANTES = 10;
+/** O QR aceita registro de tantas horas antes do início até tantas depois. */
+const ABRE_HORAS_ANTES = 3;
+const FECHA_HORAS_DEPOIS = 12;
+
+const FUSO = "America/Fortaleza";
+
+/** "08:47" ou, com segundos, "08:47:12" — sempre no horário do Maranhão. */
+export function horaDaPresenca(quando: string | number, segundos = false): string {
+  return new Date(quando).toLocaleTimeString("pt-BR", {
+    timeZone: FUSO,
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(segundos ? { second: "2-digit" } : {}),
+  });
+}
+
+/** "25/12/2026" no horário do Maranhão. */
+export function diaDaPresenca(quando: string | number): string {
+  return new Date(quando).toLocaleDateString("pt-BR", { timeZone: FUSO });
+}
+
+/** A hora-limite da segunda disputa (10 minutos antes do início). */
+export function limiteDaAntecedencia(inicio: string): number {
+  return new Date(inicio).getTime() - MINUTOS_ANTES * 60_000;
+}
+
+export function janelaDaPresenca(inicio: string): { abre: number; fecha: number } {
+  const t = new Date(inicio).getTime();
+  return { abre: t - ABRE_HORAS_ANTES * 3_600_000, fecha: t + FECHA_HORAS_DEPOIS * 3_600_000 };
+}
+
+export interface ResultadoDaPontualidade {
+  /** O primeiro membro a chegar até o início. */
+  primeiro: { membro_id: string; equipe_id: string; chegou_em: string } | null;
+  /** Por equipe: quantos até 10 min antes, quantos até o início e os pontos. */
+  equipes: Record<string, { antes: number; inicio: number; pontos: number }>;
+  /** As equipes que ganham cada contagem (mais de uma = empate). */
+  venceAntes: string[];
+  venceInicio: string[];
+}
+
+/**
+ * OS 9 PONTOS DA PONTUALIDADE: 3 para a equipe do membro que chegou primeiro,
+ * 3 para a que tinha mais membros 10 minutos antes e 3 para a que tinha mais
+ * membros no início. No empate, cada equipe empatada leva os 3. Quem chegou
+ * depois do início fica registrado, mas não conta.
+ */
+export function calcularPontualidade(
+  presencas: { membro_id: string; equipe_id: string; chegou_em: string }[],
+  inicio: string,
+  equipeIds: string[]
+): ResultadoDaPontualidade {
+  const t = new Date(inicio).getTime();
+  const limite = limiteDaAntecedencia(inicio);
+  const equipes: ResultadoDaPontualidade["equipes"] = {};
+  for (const id of equipeIds) equipes[id] = { antes: 0, inicio: 0, pontos: 0 };
+
+  let primeiro: ResultadoDaPontualidade["primeiro"] = null;
+  for (const p of presencas) {
+    const e = equipes[p.equipe_id];
+    const quando = new Date(p.chegou_em).getTime();
+    if (!e || quando > t) continue;
+    e.inicio++;
+    if (quando <= limite) e.antes++;
+    if (!primeiro || quando < new Date(primeiro.chegou_em).getTime()) primeiro = p;
+  }
+
+  const vencedoras = (campo: "antes" | "inicio") => {
+    const maior = Math.max(0, ...equipeIds.map((id) => equipes[id][campo]));
+    return maior === 0 ? [] : equipeIds.filter((id) => equipes[id][campo] === maior);
+  };
+  const venceAntes = vencedoras("antes");
+  const venceInicio = vencedoras("inicio");
+  if (primeiro) equipes[primeiro.equipe_id].pontos += PONTOS_DA_PONTUALIDADE;
+  for (const id of [...venceAntes, ...venceInicio]) equipes[id].pontos += PONTOS_DA_PONTUALIDADE;
+  return { primeiro, equipes, venceAntes, venceInicio };
+}

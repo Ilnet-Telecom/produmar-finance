@@ -1,9 +1,10 @@
 "use server";
 
+import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatIlnet } from "@/lib/gincana";
+import { calcularPontualidade, formatIlnet } from "@/lib/gincana";
 import type {
   Gincana,
   GincanaBingoBola,
@@ -14,6 +15,7 @@ import type {
   GincanaLance,
   GincanaMembro,
   GincanaPremio,
+  GincanaPresenca,
   GincanaParticipante,
   GincanaPonto,
   GincanaProva,
@@ -70,6 +72,8 @@ export interface EstadoDaProva {
   membros: GincanaMembro[];
   /** Os prêmios em IL$ desta prova (migration 176). */
   premios: GincanaPremio[];
+  /** Quem já chegou, do primeiro ao último — só na prova com QR (migration 179). */
+  presencas: GincanaPresenca[];
 }
 
 function erroDaGincana(error: { code?: string; message: string }): string {
@@ -83,7 +87,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 178 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 179 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -428,7 +432,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
 
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
-  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes, memRes, preRes] = await Promise.all([
+  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes, memRes, preRes, chRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
@@ -463,8 +467,11 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     leilao
       ? Promise.resolve({ data: [], error: null })
       : supabase.from("gincana_premios").select("*").eq("prova_id", provaId),
+    prova.presenca_token
+      ? supabase.from("gincana_presencas").select("id, prova_id, equipe_id, membro_id, aparelho, chegou_em").eq("prova_id", provaId).order("chegou_em")
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error ?? memRes.error ?? preRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error ?? memRes.error ?? preRes.error ?? chRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
@@ -475,6 +482,14 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     creditos: ((crRes.data as GincanaCredito[]) ?? []).map((c) => ({ ...c, valor: Number(c.valor) })),
     lances: ((lRes.data as GincanaLance[]) ?? []).map((l) => ({ ...l, valor: Number(l.valor) })),
     bolas: ((bRes.data as GincanaBingoBola[]) ?? []).map((b) => ({ ...b, numero: Number(b.numero), ordem: Number(b.ordem) })),
+    presencas: (chRes.data ?? []).map((c) => ({
+      id: c.id as string,
+      prova_id: c.prova_id as string,
+      equipe_id: c.equipe_id as string,
+      membro_id: c.membro_id as string,
+      chegou_em: c.chegou_em as string,
+      manual: !c.aparelho,
+    })),
     cartelas: ((ctRes.data as GincanaBingoCartela[]) ?? []).map((c) => ({ ...c, numeros: (c.numeros ?? []).map(Number) })),
     membros: (memRes.data as GincanaMembro[]) ?? [],
     premios: ((preRes.data as GincanaPremio[]) ?? []).map((p) => ({ ...p, valor: Number(p.valor) })),
@@ -1287,4 +1302,90 @@ export async function lancarPremiosNoLeilao(
       novos: r.novos ?? [],
     },
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A PRESENÇA PELO QR CODE (migration 179)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Cria o QR de presença da prova, ou muda o dia e a hora do início. O QR já
+ * impresso continua valendo quando se muda o horário.
+ */
+export async function salvarPresenca(input: { provaId: string; dia: string; hora: string }): Promise<Simples> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dia)) return { error: "Informe o dia da prova." };
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.hora)) return { error: "Informe a hora do início." };
+  // o horário do Maranhão, que não tem horário de verão
+  const inicio = new Date(`${input.dia}T${input.hora}:00-03:00`);
+  if (Number.isNaN(inicio.getTime())) return { error: "Dia inválido." };
+
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const { data: prova, error: errP } = await supabase
+    .from("gincana_provas")
+    .select("id, gincana_id, tipo, presenca_token")
+    .eq("id", input.provaId)
+    .single();
+  if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Prova não encontrada" }) };
+  if (prova.tipo !== "pontos") return { error: "O QR de presença é só da prova com pontos." };
+
+  const { error } = await supabase
+    .from("gincana_provas")
+    .update({
+      presenca_inicio: inicio.toISOString(),
+      presenca_token: (prova.presenca_token as string | null) ?? randomBytes(16).toString("hex"),
+    })
+    .eq("id", prova.id);
+  if (error) return { error: erroDaGincana(error) };
+  revalidar(prova.gincana_id as string);
+  return { ok: true };
+}
+
+/** O organizador marca a chegada de quem está sem celular, com a hora de agora. */
+export async function marcarChegada(provaId: string, membroId: string): Promise<Simples> {
+  const supabase = createClient();
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  const [pRes, mRes] = await Promise.all([
+    supabase.from("gincana_provas").select("id, gincana_id, presenca_token").eq("id", provaId).single(),
+    supabase.from("gincana_membros").select("id, gincana_id, equipe_id").eq("id", membroId).single(),
+  ]);
+  const erro = pRes.error ?? mRes.error;
+  if (erro || !pRes.data || !mRes.data) return { error: erroDaGincana(erro ?? { message: "Membro não encontrado" }) };
+  if (!pRes.data.presenca_token || pRes.data.gincana_id !== mRes.data.gincana_id)
+    return { error: "Esta prova não tem o QR de presença." };
+  const { error } = await supabase.from("gincana_presencas").insert({
+    gincana_id: pRes.data.gincana_id,
+    prova_id: provaId,
+    equipe_id: mRes.data.equipe_id,
+    membro_id: membroId,
+  });
+  if (error?.code === "23505") return { error: "A chegada deste membro já está registrada." };
+  if (error) return { error: erroDaGincana(error) };
+  return { ok: true };
+}
+
+/** Tira uma chegada registrada por engano; o membro (e o celular) pode registrar de novo. */
+export async function apagarChegada(id: string): Promise<Simples> {
+  const supabase = createClient();
+  const { data, error } = await supabase.from("gincana_presencas").delete().eq("id", id).select("id");
+  if (error) return { error: erroDaGincana(error) };
+  if (!data || data.length === 0) return { error: "Esta chegada não foi encontrada." };
+  return { ok: true };
+}
+
+/** Lança no placar os pontos da pontualidade, calculados das chegadas. Só depois do início. */
+export async function lancarPontualidade(provaId: string): Promise<Simples> {
+  const estado = await estadoDaProva(provaId);
+  if ("error" in estado) return estado;
+  const inicio = estado.prova.presenca_inicio;
+  if (!inicio) return { error: "Esta prova não tem o QR de presença." };
+  if (Date.now() < new Date(inicio).getTime()) return { error: "Espere o início da prova para lançar os pontos." };
+  const r = calcularPontualidade(estado.presencas, inicio, estado.participantes.map((p) => p.id));
+  if (!r.primeiro) return { error: "Ninguém registrou a chegada até o início da prova." };
+  return salvarPontos({
+    provaId,
+    pontos: Object.fromEntries(Object.entries(r.equipes).map(([id, e]) => [id, e.pontos])),
+  });
 }

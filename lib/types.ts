@@ -3328,7 +3328,22 @@ export interface GincanaProva {
   lance_pelo_celular?: boolean;
   /** Só no bingo: quantos números o bingo tem, de 1 até este (migration 174). */
   bingo_total?: number | null;
+  /** A chave do QR de presença; null = a prova não tem QR (migration 179). */
+  presenca_token?: string | null;
+  /** Quando a prova começa, para contar a pontualidade (migration 179). */
+  presenca_inicio?: string | null;
   created_at: string;
+}
+
+/** A chegada de um membro à prova, pelo QR ou marcada pelo organizador (migration 179). */
+export interface GincanaPresenca {
+  id: string;
+  prova_id: string;
+  equipe_id: string;
+  membro_id: string;
+  chegou_em: string;
+  /** Marcada pelo organizador na tela da prova, não pelo celular. */
+  manual: boolean;
 }
 
 /** Uma cartela do bingo: quem/qual é e os números dela (migration 175). */

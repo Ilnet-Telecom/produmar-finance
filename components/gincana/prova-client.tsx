@@ -34,6 +34,7 @@ import { LeilaoCaixa } from "./leilao-client";
 import { BingoSorteio } from "./bingo-client";
 import { BotaoVoltar } from "./botao-voltar";
 import { PremiosDaProva } from "./equipes-client";
+import { PresencaDaProva } from "./presenca-prova";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UMA PROVA DA GINCANA (migration 165)
@@ -127,6 +128,9 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
 
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
       {bingo && <BingoSorteio estado={estado} atualizar={atualizar} />}
+
+      {/* a chegada dos membros pelo QR code (migration 179) */}
+      {prova.tipo === "pontos" && <PresencaDaProva estado={estado} atualizar={atualizar} />}
 
       {/* o leilão é à parte da gincana: não entra no placar */}
       {!leilao && (
