@@ -27,3 +27,38 @@ export function letraDoBingo(numero: number, total: number | null | undefined): 
   if (total !== 75 || numero < 1 || numero > 75) return null;
   return "BINGO"[Math.floor((numero - 1) / 15)];
 }
+
+/** Uma cartela perto de ganhar: quantos e quais números ainda faltam. */
+export interface CartelaPerto {
+  id: string;
+  identificacao: string;
+  /** Os números da cartela que ainda não saíram (vazio = BINGO). */
+  faltam: number[];
+  total: number;
+}
+
+/**
+ * AS CARTELAS PERTO DE GANHAR (migration 175): ganha quem completa a cartela.
+ * Devolve as cartelas com `limite` números ou menos faltando, das mais perto
+ * (BINGO primeiro) para as mais longe; empate fica na ordem do nome.
+ */
+export function cartelasPerto(
+  cartelas: { id: string; identificacao: string; numeros: number[] }[],
+  sorteadas: Iterable<number>,
+  limite = 5
+): CartelaPerto[] {
+  const saiu = new Set(sorteadas);
+  return cartelas
+    .map((c) => ({
+      id: c.id,
+      identificacao: c.identificacao,
+      faltam: c.numeros.filter((n) => !saiu.has(n)).sort((a, b) => a - b),
+      total: c.numeros.length,
+    }))
+    .filter((c) => c.faltam.length <= limite)
+    .sort(
+      (a, b) =>
+        a.faltam.length - b.faltam.length ||
+        a.identificacao.localeCompare(b.identificacao, "pt-BR", { numeric: true })
+    );
+}

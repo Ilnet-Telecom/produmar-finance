@@ -3327,6 +3327,15 @@ export interface GincanaProva {
   created_at: string;
 }
 
+/** Uma cartela do bingo: quem/qual é e os números dela (migration 175). */
+export interface GincanaBingoCartela {
+  id: string;
+  prova_id: string;
+  identificacao: string;
+  numeros: number[];
+  created_at: string;
+}
+
 /** Uma bola sorteada do bingo, na ordem em que saiu (migration 174). */
 export interface GincanaBingoBola {
   id: string;

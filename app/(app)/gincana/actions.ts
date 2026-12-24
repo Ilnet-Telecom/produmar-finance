@@ -7,6 +7,7 @@ import { formatIlnet } from "@/lib/gincana";
 import type {
   Gincana,
   GincanaBingoBola,
+  GincanaBingoCartela,
   GincanaCobranca,
   GincanaCredito,
   GincanaItem,
@@ -56,6 +57,8 @@ export interface EstadoDaProva {
   lances: GincanaLance[];
   /** As bolas sorteadas do bingo, na ordem em que saíram (migration 174). */
   bolas: GincanaBingoBola[];
+  /** As cartelas do bingo cadastradas (migration 175). */
+  cartelas: GincanaBingoCartela[];
   pontos: GincanaPonto[];
 }
 
@@ -70,7 +73,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 174 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 175 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -401,7 +404,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
 
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
-  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes] = await Promise.all([
+  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
@@ -427,8 +430,11 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     bingo
       ? supabase.from("gincana_bingo_bolas").select("id, prova_id, numero, ordem, created_at").eq("prova_id", provaId).order("ordem")
       : Promise.resolve({ data: [], error: null }),
+    bingo
+      ? supabase.from("gincana_bingo_cartelas").select("id, prova_id, identificacao, numeros, created_at").eq("prova_id", provaId).order("created_at")
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
@@ -439,6 +445,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     creditos: ((crRes.data as GincanaCredito[]) ?? []).map((c) => ({ ...c, valor: Number(c.valor) })),
     lances: ((lRes.data as GincanaLance[]) ?? []).map((l) => ({ ...l, valor: Number(l.valor) })),
     bolas: ((bRes.data as GincanaBingoBola[]) ?? []).map((b) => ({ ...b, numero: Number(b.numero), ordem: Number(b.ordem) })),
+    cartelas: ((ctRes.data as GincanaBingoCartela[]) ?? []).map((c) => ({ ...c, numeros: (c.numeros ?? []).map(Number) })),
     pontos: ((ptsRes.data as GincanaPonto[]) ?? []).map((p) => ({ ...p, pontos: Number(p.pontos) })),
   };
 }
@@ -982,6 +989,56 @@ export async function mudarTotalDoBingo(provaId: string, total: number): Promise
   if (maior && Number(maior.numero) > n)
     return { error: `Já saiu a bola ${maior.numero}. Para ter menos números, recomece o bingo antes.` };
   const { error } = await supabase.from("gincana_provas").update({ bingo_total: n }).eq("id", provaId).eq("tipo", "bingo");
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AS CARTELAS DO BINGO (migration 175)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Cartela nova (sem id) ou corrigida (com id): quem/qual é e os números dela. */
+export async function salvarCartela(input: {
+  provaId: string;
+  id?: string;
+  identificacao: string;
+  numeros: number[];
+}): Promise<Simples> {
+  const identificacao = limparNome(input.identificacao, 60);
+  if (!identificacao) return { error: "Escreva o número ou o nome da cartela." };
+  const numeros = Array.from(new Set((input.numeros ?? []).map((n) => Math.round(Number(n))))).sort((a, b) => a - b);
+  if (numeros.length === 0) return { error: "Marque os números da cartela." };
+
+  const supabase = createClient();
+  const { data: prova, error: errP } = await supabase
+    .from("gincana_provas")
+    .select("gincana_id, tipo, bingo_total")
+    .eq("id", input.provaId)
+    .single();
+  if (errP || !prova) return { error: erroDaGincana(errP ?? { message: "Bingo não encontrado" }) };
+  if (prova.tipo !== "bingo") return { error: "Esta prova não é um bingo." };
+  const total = Number(prova.bingo_total ?? 75);
+  const fora = numeros.filter((n) => !Number.isFinite(n) || n < 1 || n > total);
+  if (fora.length > 0) return { error: `O bingo vai de 1 a ${total}: tire o ${fora.join(", ")}.` };
+
+  const linha = { identificacao, numeros };
+  const { error } = input.id
+    ? await supabase.from("gincana_bingo_cartelas").update(linha).eq("id", input.id).eq("prova_id", input.provaId)
+    : await supabase
+        .from("gincana_bingo_cartelas")
+        .insert({ ...linha, prova_id: input.provaId, gincana_id: prova.gincana_id });
+  if (error) {
+    if (error.code === "23505") return { error: `Já tem uma cartela ${identificacao} neste bingo.` };
+    return { error: erroDaGincana(error) };
+  }
+  revalidar();
+  return { ok: true };
+}
+
+export async function apagarCartela(id: string): Promise<Simples> {
+  const supabase = createClient();
+  const { error } = await supabase.from("gincana_bingo_cartelas").delete().eq("id", id);
   if (error) return { error: erroDaGincana(error) };
   revalidar();
   return { ok: true };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dices, Expand, Volume2, VolumeX } from "lucide-react";
+import { Dices, Expand, Trophy, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { letraDoBingo } from "@/lib/gincana";
 import { estadoDoBingo, type EstadoDoBingo } from "@/app/telao/[token]/actions";
@@ -38,6 +38,11 @@ export function BingoTelao({
     "error" in inicial ? null : inicial.bolas[inicial.bolas.length - 1]?.id ?? null
   );
 
+  // as cartelas que já completaram: a fanfarra toca só quando aparece uma nova
+  const jaGanharam = useRef(
+    new Set(("error" in inicial ? [] : inicial.perto ?? []).filter((c) => c.faltam.length === 0).map((c) => c.id))
+  );
+
   function ligarSom() {
     try {
       if (!audio.current) {
@@ -65,7 +70,14 @@ export function BingoTelao({
       } else {
         // bola nova: o alerta sonoro
         const nova = r.bolas[r.bolas.length - 1]?.id ?? null;
-        if (jaAbriu.current && nova && nova !== ultimaBola.current) tocarSom(audio.current, "bola");
+        const bolaNova = jaAbriu.current && nova && nova !== ultimaBola.current;
+        if (bolaNova) tocarSom(audio.current, "bola");
+        // cartela completou: a fanfarra, depois do som da bola
+        const ganhou = (r.perto ?? []).filter((c) => c.faltam.length === 0);
+        if (jaAbriu.current && ganhou.some((c) => !jaGanharam.current.has(c.id))) {
+          setTimeout(() => tocarSom(audio.current, "arremate"), bolaNova ? 1900 : 0);
+        }
+        jaGanharam.current = new Set(ganhou.map((c) => c.id));
         ultimaBola.current = nova;
         jaAbriu.current = true;
         setEstado(r);
@@ -103,6 +115,8 @@ export function BingoTelao({
   }
 
   const { bolas, total } = estado;
+  const perto = estado.perto ?? [];
+  const bingo = perto.filter((c) => c.faltam.length === 0);
   const daVez = bolas[bolas.length - 1] ?? null;
   const letra = daVez ? letraDoBingo(daVez.numero, total) : null;
   // muitas bolas embaixo: as bolinhas diminuem para caber
@@ -160,7 +174,8 @@ export function BingoTelao({
       </header>
 
       {/* O meio: a bola da vez, bem grande */}
-      <section className="flex flex-1 flex-col items-center justify-center px-[3vw] py-[2vh] text-center">
+      <div className="flex flex-1 items-stretch gap-[2vw] px-[3vw] py-[2vh]">
+      <section className="flex flex-1 flex-col items-center justify-center text-center">
         {daVez ? (
           <>
             <p className="text-[min(2.4vw,3.8vh)] font-black tracking-[0.3em] text-blue-200">
@@ -183,6 +198,44 @@ export function BingoTelao({
           </div>
         )}
       </section>
+
+      {/* Ao lado: as cartelas perto de ganhar (5 bolas ou menos faltando) */}
+      {perto.length > 0 && (
+        <aside className="flex w-[30vw] max-w-[560px] flex-shrink-0 flex-col justify-center">
+          <div className="rounded-[2vw] bg-white/10 p-[1.6vw] ring-1 ring-white/15">
+            <p className="flex items-center gap-[0.8vw] text-[min(2vw,3.2vh)] font-black tracking-[0.15em] text-amber-300">
+              <Trophy className="h-[1.1em] w-[1.1em]" /> PERTO DE GANHAR
+            </p>
+            {bingo.length > 0 && (
+              <p
+                style={{ animation: "bingo-pisca 1.2s ease-out infinite" }}
+                className="mt-[1.2vh] rounded-[1vw] bg-amber-400 px-[1vw] py-[1vh] text-center text-[min(3.6vw,5.5vh)] font-black text-blue-950"
+              >
+                BINGO! {bingo.map((c) => c.identificacao).join(", ")}
+              </p>
+            )}
+            <ul className="mt-[1.2vh] space-y-[0.8vh]">
+              {perto
+                .filter((c) => c.faltam.length > 0)
+                .slice(0, 7)
+                .map((c) => (
+                  <li key={c.id} className="flex items-center gap-[1vw] rounded-[1vw] bg-white px-[1vw] py-[0.8vh] text-blue-950">
+                    <span className="min-w-0 flex-1 truncate text-[min(2.2vw,3.6vh)] font-black">CARTELA {c.identificacao}</span>
+                    <span className="flex-shrink-0 rounded-full bg-amber-400 px-[0.9vw] py-[0.3vh] text-[min(1.8vw,2.9vh)] font-black tabular-nums">
+                      {c.faltam.length === 1 ? "FALTA 1" : `FALTAM ${c.faltam.length}`}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+            {perto.filter((c) => c.faltam.length > 0).length > 7 && (
+              <p className="mt-[1vh] text-center text-[min(1.6vw,2.6vh)] font-semibold text-blue-200">
+                e mais {perto.filter((c) => c.faltam.length > 0).length - 7} cartelas
+              </p>
+            )}
+          </div>
+        </aside>
+      )}
+      </div>
 
       {/* Embaixo: as bolas que já saíram, na ordem de chamada */}
       {bolas.length > 0 && (

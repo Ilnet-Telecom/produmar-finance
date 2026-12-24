@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Copy, Dices, Loader2, Pencil, RotateCcw, Tv, Undo2 } from "lucide-react";
+import { Check, Copy, Dices, Grid3x3, Loader2, Pencil, Plus, RotateCcw, Trash2, Trophy, Tv, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,14 +19,17 @@ import {
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
-import { letraDoBingo } from "@/lib/gincana";
+import { cartelasPerto, letraDoBingo } from "@/lib/gincana";
 import {
+  apagarCartela,
   desfazerUltimaBola,
+  salvarCartela,
   mudarTotalDoBingo,
   recomecarBingo,
   sortearBola,
   type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
+import type { GincanaBingoCartela } from "@/lib/types";
 import { AvisoDeErro } from "./compartilhado";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -45,7 +48,7 @@ export function BingoSorteio({
   estado: EstadoDaProva;
   atualizar: () => Promise<void>;
 }) {
-  const { prova, bolas } = estado;
+  const { prova, bolas, cartelas } = estado;
   const total = prova.bingo_total ?? 75;
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
@@ -53,6 +56,9 @@ export function BingoSorteio({
   const [mudarTotal, setMudarTotal] = useState(false);
   // a bola acabada de sortear aparece na hora, antes da próxima atualização
   const [recem, setRecem] = useState<number | null>(null);
+  // a cartela aberta no cadastro: "nova" ou a que está sendo corrigida
+  const [cartelaAberta, setCartelaAberta] = useState<GincanaBingoCartela | "nova" | null>(null);
+  const [ultimaSalva, setUltimaSalva] = useState<string | null>(null);
 
   const ordem = useMemo(() => [...bolas].sort((a, b) => a.ordem - b.ordem), [bolas]);
   const saiu = useMemo(() => new Set(ordem.map((b) => b.numero)), [ordem]);
@@ -113,6 +119,17 @@ export function BingoSorteio({
   }
 
   const letra = daVez != null ? letraDoBingo(daVez, total) : null;
+  const perto = useMemo(() => cartelasPerto(cartelas, saiu, 5), [cartelas, saiu]);
+
+  function tirarCartela(c: GincanaBingoCartela) {
+    if (!confirm(`Apagar a cartela ${c.identificacao}?`)) return;
+    setErro(null);
+    startTransition(async () => {
+      const falha = actionError(await apagarCartela(c.id));
+      if (falha) setErro(falha);
+      await atualizar();
+    });
+  }
 
   return (
     <div className="space-y-5">
@@ -213,6 +230,70 @@ export function BingoSorteio({
         )}
       </section>
 
+      {/* As cartelas perto de ganhar: 5 bolas ou menos faltando */}
+      {cartelas.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/50 dark:bg-amber-950/20">
+          <h2 className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+            <Trophy className="h-5 w-5" /> Perto de ganhar
+            <span className="ml-auto text-sm font-semibold tabular-nums">
+              {perto.length} de {cartelas.length} {cartelas.length === 1 ? "cartela" : "cartelas"}
+            </span>
+          </h2>
+          <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-200/80">
+            Cartelas com 5 bolas ou menos faltando para completar, das mais perto para as mais longe.
+          </p>
+          {perto.length === 0 ? (
+            <p className="mt-3 text-sm font-semibold text-amber-900/70 dark:text-amber-200/70">Nenhuma cartela a 5 bolas de ganhar ainda.</p>
+          ) : (
+            <>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[0, 1, 2, 3, 4, 5].map((n) => {
+                  const q = perto.filter((c) => c.faltam.length === n).length;
+                  if (q === 0) return null;
+                  return (
+                    <span
+                      key={n}
+                      className={cn(
+                        "rounded-full px-3 py-1 text-sm font-bold tabular-nums",
+                        n === 0 ? "bg-emerald-600 text-white" : "bg-white text-amber-900 dark:bg-slate-900 dark:text-amber-200"
+                      )}
+                    >
+                      {n === 0 ? "BINGO" : n === 1 ? "Falta 1" : `Faltam ${n}`}: {q}
+                    </span>
+                  );
+                })}
+              </div>
+              <ul className="mt-3 space-y-2">
+                {perto.map((c) => (
+                  <li
+                    key={c.id}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl px-3 py-2",
+                      c.faltam.length === 0 ? "bg-emerald-600 text-white" : "bg-white dark:bg-slate-900"
+                    )}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold">Cartela {c.identificacao}</span>
+                      <span className={cn("block text-sm", c.faltam.length === 0 ? "text-white/90" : "text-slate-500 dark:text-slate-400")}>
+                        {c.faltam.length === 0 ? "Completou! Confira a cartela." : `Faltam: ${c.faltam.join(", ")}`}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "flex h-10 min-w-10 flex-shrink-0 items-center justify-center rounded-full px-2 text-lg font-black tabular-nums",
+                        c.faltam.length === 0 ? "bg-white text-emerald-700" : "bg-amber-400 text-amber-950"
+                      )}
+                    >
+                      {c.faltam.length === 0 ? "✓" : c.faltam.length}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
       {/* As bolas na ordem de chamada */}
       {ordem.length > 0 && (
         <section className="space-y-2">
@@ -259,6 +340,86 @@ export function BingoSorteio({
           ))}
         </div>
       </section>
+
+      {/* O cadastro das cartelas */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+            <Grid3x3 className="h-5 w-5 text-emerald-600" /> Cartelas ({cartelas.length})
+          </h2>
+          <Button
+            type="button"
+            onClick={() => {
+              setUltimaSalva(null);
+              setCartelaAberta("nova");
+            }}
+            className="h-10 bg-emerald-600 hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" /> Cadastrar cartela
+          </Button>
+        </div>
+        {cartelas.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            Cadastre as cartelas (o número ou o nome e os números de cada uma) para ver quem está perto de ganhar.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {[...cartelas]
+              .sort((a, b) => a.identificacao.localeCompare(b.identificacao, "pt-BR", { numeric: true }))
+              .map((c) => {
+                const faltam = c.numeros.filter((n) => !saiu.has(n)).length;
+                return (
+                  <li key={c.id} className="flex items-center gap-2 px-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">Cartela {c.identificacao}</span>
+                      <span className="block text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                        {c.numeros.length} números · {faltam === 0 ? "completou" : `faltam ${faltam}`}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUltimaSalva(null);
+                        setCartelaAberta(c);
+                      }}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      aria-label={`Corrigir a cartela ${c.identificacao}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => tirarCartela(c)}
+                      disabled={isPending}
+                      className="rounded-lg p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      aria-label={`Apagar a cartela ${c.identificacao}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
+        )}
+      </section>
+
+      <CartelaDialog
+        aberto={cartelaAberta !== null}
+        provaId={prova.id}
+        total={total}
+        cartela={cartelaAberta === "nova" ? null : cartelaAberta}
+        ultimaSalva={ultimaSalva}
+        onClose={() => setCartelaAberta(null)}
+        onSalvou={async (identificacao, eraNova) => {
+          await atualizar();
+          setCartelaAberta(null);
+          if (eraNova) {
+            // a próxima cartela já abre em seguida
+            setUltimaSalva(identificacao);
+            setTimeout(() => setCartelaAberta("nova"), 60);
+          }
+        }}
+      />
 
       <TotalDialog
         aberto={mudarTotal}
@@ -396,6 +557,214 @@ function TotalDialog({
                 className={cn(FOOTER_SUBMIT, "h-11 bg-emerald-600 hover:bg-emerald-700 sm:h-10")}
               >
                 {isPending ? "Salvando..." : "Salvar"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CADASTRO DE UMA CARTELA (migration 175): o número ou nome e os números dela
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CampoCartela = "identificacao" | "numeros";
+
+/** "3,17,25" ⇄ [3, 17, 25] */
+function lerNumeros(v: string): number[] {
+  return v
+    .split(",")
+    .map((x) => Number(x))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+}
+
+/** Os números da cartela: toca para marcar ou desmarcar, como na própria cartela. */
+function MarcarNumeros({
+  valor,
+  mudar,
+  avancar,
+  total,
+}: {
+  valor: string;
+  mudar: (v: string) => void;
+  avancar: () => void;
+  total: number;
+}) {
+  const marcados = new Set(lerNumeros(valor));
+  function alternar(n: number) {
+    const novo = new Set(marcados);
+    if (novo.has(n)) novo.delete(n);
+    else novo.add(n);
+    mudar([...novo].sort((a, b) => a - b).join(","));
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+        {marcados.size} {marcados.size === 1 ? "número marcado" : "números marcados"}
+        {marcados.size > 0 && (
+          <button type="button" onClick={() => mudar("")} className="ml-3 text-red-600 underline-offset-2 hover:underline dark:text-red-400">
+            Limpar
+          </button>
+        )}
+      </p>
+      <div className="grid grid-cols-8 gap-1 sm:grid-cols-10">
+        {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => alternar(n)}
+            className={cn(
+              "flex h-10 items-center justify-center rounded-lg text-sm font-bold tabular-nums active:scale-95",
+              marcados.has(n)
+                ? "bg-emerald-600 text-white"
+                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+            )}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <Button type="button" onClick={avancar} disabled={marcados.size === 0} className="h-11 w-full bg-emerald-600 hover:bg-emerald-700">
+        Pronto
+      </Button>
+    </div>
+  );
+}
+
+function CartelaDialog({
+  aberto,
+  provaId,
+  total,
+  cartela,
+  ultimaSalva,
+  onClose,
+  onSalvou,
+}: {
+  aberto: boolean;
+  provaId: string;
+  total: number;
+  /** A cartela a corrigir; null é cartela nova. */
+  cartela: GincanaBingoCartela | null;
+  /** A cartela que acabou de ser salva, para o aviso no começo da próxima. */
+  ultimaSalva: string | null;
+  onClose: () => void;
+  onSalvou: (identificacao: string, eraNova: boolean) => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [dados, setDados] = useState<Record<CampoCartela, string>>({ identificacao: "", numeros: "" });
+
+  useEffect(() => {
+    if (!aberto) return;
+    setDados(
+      cartela
+        ? { identificacao: cartela.identificacao, numeros: [...cartela.numeros].sort((a, b) => a - b).join(",") }
+        : { identificacao: "", numeros: "" }
+    );
+    setErro(null);
+    // abrir o diálogo é o gatilho
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+
+  const passosDef = useMemo<PassoDef<CampoCartela>[]>(
+    () => [
+      {
+        campo: "identificacao",
+        secao: "Cartela",
+        pergunta: "Número ou nome da cartela",
+        tipo: "texto",
+        maiusculo: true,
+        obrigatorio: true,
+        placeholder: "ex: 12 ou MARIA",
+        dica: "O que está escrito na cartela, ou o nome de quem está com ela.",
+      },
+      {
+        campo: "numeros",
+        secao: "Cartela",
+        pergunta: "Toque nos números da cartela",
+        tipo: "especial",
+        obrigatorio: true,
+        especial: (valor, mudar, avancar) => <MarcarNumeros valor={valor} mudar={mudar} avancar={avancar} total={total} />,
+        mostrar: (v) => {
+          const ns = lerNumeros(v);
+          return ns.length === 0 ? "" : `${ns.length} números: ${ns.join(", ")}`;
+        },
+      },
+    ],
+    [total]
+  );
+  const fluxo = usePassoAPasso(passosDef, dados, aberto, cartela !== null);
+  const { passo, passos, idx } = fluxo;
+
+  function salvar() {
+    setErro(null);
+    const identificacao = dados.identificacao.trim();
+    startTransition(async () => {
+      const falha = actionError(
+        await salvarCartela({ provaId, id: cartela?.id, identificacao, numeros: lerNumeros(dados.numeros) })
+      );
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      await onSalvou(identificacao.toLocaleUpperCase("pt-BR"), cartela === null);
+    });
+  }
+
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 dark:text-slate-100">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Grid3x3 className="h-4 w-4" />
+            </span>
+            {fluxo.naRevisao ? "Conferir a cartela" : cartela ? "Corrigir a cartela" : "Cartela nova"}
+          </DialogTitle>
+        </DialogHeader>
+        {ultimaSalva && !cartela && idx === 0 && !fluxo.naRevisao && (
+          <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <Check className="h-4 w-4 flex-shrink-0" /> Cartela {ultimaSalva} salva. Agora a próxima — ou feche para parar.
+          </p>
+        )}
+        {passo ? (
+          <PerguntaDoPasso
+            passo={passo}
+            idx={idx}
+            total={passos.length}
+            valor={dados[passo.campo]}
+            onMudar={(v) =>
+              setDados((d) => ({ ...d, [passo.campo]: passo.campo === "identificacao" ? v.toLocaleUpperCase("pt-BR") : v }))
+            }
+            onAvancar={fluxo.avancar}
+            onVoltar={fluxo.voltar}
+            onRevisao={fluxo.irParaRevisao}
+            daRevisao={fluxo.daRevisao}
+          />
+        ) : (
+          <div className="space-y-4">
+            <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
+            <AvisoDeErro erro={erro} />
+            <DialogFooter className={STICKY_FOOTER}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fluxo.voltar}
+                disabled={isPending}
+                className={cn(FOOTER_CANCEL, "h-11 sm:h-10")}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={salvar}
+                disabled={isPending || !dados.identificacao.trim() || lerNumeros(dados.numeros).length === 0}
+                className={cn(FOOTER_SUBMIT, "h-11 bg-emerald-600 hover:bg-emerald-700 sm:h-10")}
+              >
+                {isPending ? "Salvando..." : "Salvar cartela"}
               </Button>
             </DialogFooter>
           </div>
