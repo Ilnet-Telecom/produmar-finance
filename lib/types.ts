@@ -3351,6 +3351,8 @@ export interface GincanaBingoCartela {
   id: string;
   prova_id: string;
   identificacao: string;
+  /** Quem comprou. Vazio = não vendida: não concorre (migration 180). */
+  comprador: string | null;
   numeros: number[];
   created_at: string;
 }

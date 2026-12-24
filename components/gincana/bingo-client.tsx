@@ -19,7 +19,7 @@ import {
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
-import { cartelasPerto, letraDoBingo } from "@/lib/gincana";
+import { cartelaConcorre, cartelasPerto, letraDoBingo } from "@/lib/gincana";
 import {
   apagarCartela,
   desfazerUltimaBola,
@@ -122,6 +122,13 @@ export function BingoSorteio({
 
   const letra = daVez != null ? letraDoBingo(daVez, total) : null;
   const perto = useMemo(() => cartelasPerto(cartelas, saiu, 5), [cartelas, saiu]);
+  // só concorre a cartela com o nome do comprador (migration 180)
+  const concorrendo = cartelas.filter(cartelaConcorre).length;
+  const compradorDe = new Map(cartelas.map((c) => [c.id, c.comprador]));
+  const compradores = useMemo(
+    () => Array.from(new Set(cartelas.map((c) => c.comprador?.trim() ?? "").filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [cartelas]
+  );
 
   // as cartelas apagando: somem da lista na hora, sem esperar o banco; cada uma
   // tem o seu pedido, então dá para apagar várias seguidas
@@ -257,14 +264,15 @@ export function BingoSorteio({
           <h2 className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
             <Trophy className="h-5 w-5" /> Perto de ganhar
             <span className="ml-auto text-sm font-semibold tabular-nums">
-              {perto.length} de {cartelas.length} {cartelas.length === 1 ? "cartela" : "cartelas"}
+              {perto.length} de {concorrendo} {concorrendo === 1 ? "cartela" : "cartelas"}
             </span>
           </h2>
           <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-200/80">
-            Cartelas com 5 bolas ou menos faltando para completar, das mais perto para as mais longe.
+            Cartelas com 5 bolas ou menos faltando para completar, das mais perto para as mais longe. Só
+            concorre a cartela com o nome do comprador.
           </p>
           {perto.length === 0 ? (
-            <p className="mt-3 text-sm font-semibold text-amber-900/70 dark:text-amber-200/70">Nenhuma cartela a 5 bolas de ganhar ainda.</p>
+            <p className="mt-3 text-sm font-semibold text-amber-900/70 dark:text-amber-200/70">{concorrendo === 0 ? "Nenhuma cartela tem comprador ainda." : "Nenhuma cartela a 5 bolas de ganhar ainda."}</p>
           ) : (
             <>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -294,7 +302,9 @@ export function BingoSorteio({
                     )}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-bold">Cartela {c.identificacao}</span>
+                      <span className="block truncate font-bold">
+                        Cartela {c.identificacao} · {compradorDe.get(c.id)}
+                      </span>
                       <span className={cn("block text-sm", c.faltam.length === 0 ? "text-white/90" : "text-slate-500 dark:text-slate-400")}>
                         {c.faltam.length === 0 ? "Completou! Confira a cartela." : `Faltam: ${c.faltam.join(", ")}`}
                       </span>
@@ -379,10 +389,16 @@ export function BingoSorteio({
             <Plus className="h-4 w-4" /> Cadastrar cartela
           </Button>
         </div>
+        {cartelasNaLista.some((c) => !cartelaConcorre(c)) && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            {cartelasNaLista.filter((c) => !cartelaConcorre(c)).length} sem comprador: não concorrem. Toque no lápis para
+            colocar o nome.
+          </p>
+        )}
         <AvisoDeErro erro={erroCartela} onFechar={() => setErroCartela(null)} />
         {cartelasNaLista.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            Cadastre as cartelas (o número ou o nome e os números de cada uma) para ver quem está perto de ganhar.
+            Cadastre as cartelas (o número, quem comprou e os números de cada uma) para ver quem está perto de ganhar.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
@@ -395,8 +411,14 @@ export function BingoSorteio({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">Cartela {c.identificacao}</span>
                       <span className="block text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-                        {c.numeros.length} números · {faltam === 0 ? "completou" : `faltam ${faltam}`}
+                        {c.numeros.length} números
+                        {cartelaConcorre(c) && <> · {faltam === 0 ? "completou" : `faltam ${faltam}`}</>}
                       </span>
+                      {cartelaConcorre(c) ? (
+                        <span className="block truncate text-sm font-semibold text-emerald-700 dark:text-emerald-400">{c.comprador}</span>
+                      ) : (
+                        <span className="block text-sm font-semibold text-amber-700 dark:text-amber-400">Sem comprador · não concorre</span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -430,6 +452,7 @@ export function BingoSorteio({
         total={total}
         cartela={cartelaAberta === "nova" ? null : cartelaAberta}
         ultimaSalva={ultimaSalva}
+        compradores={compradores}
         onClose={() => setCartelaAberta(null)}
         onSalvou={async (identificacao, eraNova) => {
           await atualizar();
@@ -591,7 +614,7 @@ function TotalDialog({
 // CADASTRO DE UMA CARTELA (migration 175): o número ou nome e os números dela
 // ─────────────────────────────────────────────────────────────────────────────
 
-type CampoCartela = "identificacao" | "numeros";
+type CampoCartela = "identificacao" | "comprador" | "numeros";
 
 /** "3,17,25" ⇄ [3, 17, 25] */
 function lerNumeros(v: string): number[] {
@@ -656,6 +679,7 @@ function CartelaDialog({
   total,
   cartela,
   ultimaSalva,
+  compradores,
   onClose,
   onSalvou,
 }: {
@@ -666,12 +690,14 @@ function CartelaDialog({
   cartela: GincanaBingoCartela | null;
   /** A cartela que acabou de ser salva, para o aviso no começo da próxima. */
   ultimaSalva: string | null;
+  /** Quem já comprou outra cartela, para escolher com um toque. */
+  compradores: string[];
   onClose: () => void;
   onSalvou: (identificacao: string, eraNova: boolean) => Promise<void>;
 }) {
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
-  const [dados, setDados] = useState<Record<CampoCartela, string>>({ identificacao: "", numeros: "" });
+  const [dados, setDados] = useState<Record<CampoCartela, string>>({ identificacao: "", comprador: "", numeros: "" });
   // a cartela pela foto: a IA lê os números e a tela mostra para conferir
   const campoFoto = useRef<HTMLInputElement>(null);
   const [lendo, setLendo] = useState(false);
@@ -685,8 +711,12 @@ function CartelaDialog({
     setLendo(false);
     setDados(
       cartela
-        ? { identificacao: cartela.identificacao, numeros: [...cartela.numeros].sort((a, b) => a - b).join(",") }
-        : { identificacao: "", numeros: "" }
+        ? {
+            identificacao: cartela.identificacao,
+            comprador: cartela.comprador ?? "",
+            numeros: [...cartela.numeros].sort((a, b) => a - b).join(","),
+          }
+        : { identificacao: "", comprador: "", numeros: "" }
     );
     setErro(null);
     // abrir o diálogo é o gatilho
@@ -698,12 +728,22 @@ function CartelaDialog({
       {
         campo: "identificacao",
         secao: "Cartela",
-        pergunta: "Número ou nome da cartela",
+        pergunta: "Número da cartela",
         tipo: "texto",
         maiusculo: true,
         obrigatorio: true,
-        placeholder: "ex: 12 ou MARIA",
-        dica: "O que está escrito na cartela, ou o nome de quem está com ela.",
+        placeholder: "ex: 12",
+        dica: "O que está escrito na cartela. O nome de quem comprou vem na próxima pergunta.",
+      },
+      {
+        campo: "comprador",
+        secao: "Cartela",
+        pergunta: "Quem comprou a cartela?",
+        tipo: "texto",
+        maiusculo: true,
+        placeholder: "ex: MARIA",
+        dica: "Sem o nome do comprador a cartela não concorre. Se ainda não vendeu, deixe em branco.",
+        sugestoes: compradores,
       },
       {
         campo: "numeros",
@@ -718,7 +758,7 @@ function CartelaDialog({
         },
       },
     ],
-    [total]
+    [total, compradores]
   );
   const fluxo = usePassoAPasso(passosDef, dados, aberto, cartela !== null);
   const { passo, passos, idx } = fluxo;
@@ -743,12 +783,14 @@ function CartelaDialog({
       else {
         const c = r.cartela;
         setDados((d) => ({
+          ...d,
           identificacao: d.identificacao.trim() || c.identificacao,
           numeros: c.numeros.join(","),
         }));
         setLida({ quantos: c.numeros.length, duvidas: c.duvidas, descartados: c.descartados });
-        // vai direto para conferir: o número da cartela e os números lidos
-        fluxo.irParaRevisao();
+        // falta só quem comprou; depois, conferir o que foi lido
+        if (dados.comprador.trim()) fluxo.irParaRevisao();
+        else fluxo.editar("comprador");
       }
     } catch {
       setErro("Não deu para enviar a foto — confira a internet e tente de novo");
@@ -803,7 +845,7 @@ function CartelaDialog({
     const identificacao = dados.identificacao.trim();
     startTransition(async () => {
       const falha = actionError(
-        await salvarCartela({ provaId, id: cartela?.id, identificacao, numeros: lerNumeros(dados.numeros) })
+        await salvarCartela({ provaId, id: cartela?.id, identificacao, comprador: dados.comprador, numeros: lerNumeros(dados.numeros) })
       );
       if (falha) {
         setErro(falha);
@@ -838,7 +880,7 @@ function CartelaDialog({
             total={passos.length}
             valor={dados[passo.campo]}
             onMudar={(v) =>
-              setDados((d) => ({ ...d, [passo.campo]: passo.campo === "identificacao" ? v.toLocaleUpperCase("pt-BR") : v }))
+              setDados((d) => ({ ...d, [passo.campo]: passo.campo !== "numeros" ? v.toLocaleUpperCase("pt-BR") : v }))
             }
             onAvancar={fluxo.avancar}
             onVoltar={fluxo.voltar}
@@ -852,6 +894,11 @@ function CartelaDialog({
               <img src={fotoUrl} alt="Foto da cartela" className="max-h-56 w-full rounded-lg object-contain bg-slate-100 dark:bg-slate-800" />
             )}
             {avisoLeitura}
+            {!dados.comprador.trim() && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                Sem o nome do comprador esta cartela não concorre.
+              </p>
+            )}
             <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
             <AvisoDeErro erro={erro} />
             {!cartela && botaoFoto}

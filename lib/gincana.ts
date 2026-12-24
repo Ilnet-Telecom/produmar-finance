@@ -37,18 +37,25 @@ export interface CartelaPerto {
   total: number;
 }
 
+/** Só concorre a cartela que tem o nome do comprador (migration 180). */
+export function cartelaConcorre(c: { comprador: string | null }): boolean {
+  return !!c.comprador?.trim();
+}
+
 /**
  * AS CARTELAS PERTO DE GANHAR (migration 175): ganha quem completa a cartela.
  * Devolve as cartelas com `limite` números ou menos faltando, das mais perto
  * (BINGO primeiro) para as mais longe; empate fica na ordem do nome.
+ * A cartela sem comprador fica de fora.
  */
 export function cartelasPerto(
-  cartelas: { id: string; identificacao: string; numeros: number[] }[],
+  cartelas: { id: string; identificacao: string; comprador: string | null; numeros: number[] }[],
   sorteadas: Iterable<number>,
   limite = 5
 ): CartelaPerto[] {
   const saiu = new Set(sorteadas);
   return cartelas
+    .filter(cartelaConcorre)
     .map((c) => ({
       id: c.id,
       identificacao: c.identificacao,

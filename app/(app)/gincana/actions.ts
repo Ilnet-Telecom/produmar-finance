@@ -87,7 +87,7 @@ function erroDaGincana(error: { code?: string; message: string }): string {
     error.code === "42703" ||
     /gincana.*(does not exist|not find)|(does not exist|not find).*gincana|prova_id/i.test(error.message)
   )
-    return "Rode as migrations 164 a 179 no Supabase para a gincana funcionar";
+    return "Rode as migrations 164 a 180 no Supabase para a gincana funcionar";
   if (error.code === "23505") return "Já tem um participante com esse nome nesta gincana";
   return error.message;
 }
@@ -459,7 +459,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
       ? supabase.from("gincana_bingo_bolas").select("id, prova_id, numero, ordem, created_at").eq("prova_id", provaId).order("ordem")
       : Promise.resolve({ data: [], error: null }),
     bingo
-      ? supabase.from("gincana_bingo_cartelas").select("id, prova_id, identificacao, numeros, created_at").eq("prova_id", provaId).order("created_at")
+      ? supabase.from("gincana_bingo_cartelas").select("id, prova_id, identificacao, comprador, numeros, created_at").eq("prova_id", provaId).order("created_at")
       : Promise.resolve({ data: [], error: null }),
     leilao
       ? Promise.resolve({ data: [], error: null })
@@ -1125,6 +1125,8 @@ export async function salvarCartela(input: {
   provaId: string;
   id?: string;
   identificacao: string;
+  /** Quem comprou; vazio = não vendida, não concorre (migration 180). */
+  comprador: string;
   numeros: number[];
 }): Promise<Simples> {
   const identificacao = limparNome(input.identificacao, 60);
@@ -1144,7 +1146,8 @@ export async function salvarCartela(input: {
   const fora = numeros.filter((n) => !Number.isFinite(n) || n < 1 || n > total);
   if (fora.length > 0) return { error: `O bingo vai de 1 a ${total}: tire o ${fora.join(", ")}.` };
 
-  const linha = { identificacao, numeros };
+  const comprador = limparNome(input.comprador ?? "", 80) || null;
+  const linha = { identificacao, comprador, numeros };
   const { error } = input.id
     ? await supabase.from("gincana_bingo_cartelas").update(linha).eq("id", input.id).eq("prova_id", input.provaId)
     : await supabase

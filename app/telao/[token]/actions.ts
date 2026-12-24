@@ -1,7 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { cartelasPerto, type CartelaPerto } from "@/lib/gincana";
+import { cartelaConcorre, cartelasPerto, type CartelaPerto } from "@/lib/gincana";
 
 /**
  * O TELÃO DO LEILÃO (migration 170) — sem login, só mostra.
@@ -133,6 +133,7 @@ export interface EstadoDoBingo {
   bolas: { id: string; numero: number; ordem: number }[];
   /** As cartelas a 5 bolas ou menos de completar, das mais perto (migration 175). */
   perto: CartelaPerto[];
+  /** Quantas cartelas concorrem (as que têm comprador, migration 180). */
   cartelasTotal: number;
 }
 
@@ -156,7 +157,7 @@ export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { er
 
   const [bolasRes, cartelasRes] = await Promise.all([
     admin.from("gincana_bingo_bolas").select("id, numero, ordem").eq("prova_id", prova.id).order("ordem"),
-    admin.from("gincana_bingo_cartelas").select("id, identificacao, numeros").eq("prova_id", prova.id),
+    admin.from("gincana_bingo_cartelas").select("id, identificacao, comprador, numeros").eq("prova_id", prova.id),
   ]);
   if (bolasRes.error) return { error: "Não foi possível abrir o telão agora." };
   const bolas = bolasRes.data;
@@ -164,6 +165,7 @@ export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { er
   const cartelas = (cartelasRes.data ?? []).map((c) => ({
     id: c.id as string,
     identificacao: c.identificacao as string,
+    comprador: (c.comprador as string | null) ?? null,
     numeros: ((c.numeros as number[] | null) ?? []).map(Number),
   }));
 
@@ -172,7 +174,7 @@ export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { er
     total: Number(prova.bingo_total ?? 75),
     bolas: (bolas ?? []).map((b) => ({ id: b.id as string, numero: Number(b.numero), ordem: Number(b.ordem) })),
     perto: cartelasPerto(cartelas, (bolas ?? []).map((b) => Number(b.numero)), 5),
-    cartelasTotal: cartelas.length,
+    cartelasTotal: cartelas.filter(cartelaConcorre).length,
   };
 }
 
