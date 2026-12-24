@@ -1060,8 +1060,17 @@ export async function salvarCartela(input: {
 
 export async function apagarCartela(id: string): Promise<Simples> {
   const supabase = createClient();
-  const { error } = await supabase.from("gincana_bingo_cartelas").delete().eq("id", id);
+  const acesso = await conferirAcesso(supabase);
+  if (acesso) return { error: acesso };
+  // o .select() devolve o que foi apagado: sem ele, o banco que não apaga nada
+  // (a linha que o login não enxerga) passava por "apagada"
+  const { data, error } = await supabase.from("gincana_bingo_cartelas").delete().eq("id", id).select("id");
   if (error) return { error: erroDaGincana(error) };
+  if (!data || data.length === 0) {
+    const { data: ainda } = await supabase.from("gincana_bingo_cartelas").select("id").eq("id", id).maybeSingle();
+    if (ainda) return { error: "O banco não deixou apagar esta cartela. Confira se o seu login tem o módulo Gincana." };
+    // já não existe: quem queria apagar fica satisfeito
+  }
   revalidar();
   return { ok: true };
 }

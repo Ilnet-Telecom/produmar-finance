@@ -123,15 +123,34 @@ export function BingoSorteio({
   const letra = daVez != null ? letraDoBingo(daVez, total) : null;
   const perto = useMemo(() => cartelasPerto(cartelas, saiu, 5), [cartelas, saiu]);
 
-  function tirarCartela(c: GincanaBingoCartela) {
+  // as cartelas apagando: somem da lista na hora, sem esperar o banco; cada uma
+  // tem o seu pedido, então dá para apagar várias seguidas
+  const [apagando, setApagando] = useState<Set<string>>(() => new Set());
+  const [erroCartela, setErroCartela] = useState<string | null>(null);
+
+  async function tirarCartela(c: GincanaBingoCartela) {
     if (!confirm(`Apagar a cartela ${c.identificacao}?`)) return;
-    setErro(null);
-    startTransition(async () => {
-      const falha = actionError(await apagarCartela(c.id));
-      if (falha) setErro(falha);
-      await atualizar();
-    });
+    setErroCartela(null);
+    setApagando((s) => new Set(s).add(c.id));
+    let falha: string | null;
+    try {
+      falha = actionError(await apagarCartela(c.id));
+    } catch {
+      falha = "Sem conexão: a cartela não foi apagada. Tente de novo.";
+    }
+    await atualizar();
+    if (falha) {
+      setErroCartela(`Cartela ${c.identificacao}: ${falha}`);
+      // não apagou: ela volta para a lista
+      setApagando((s) => {
+        const n = new Set(s);
+        n.delete(c.id);
+        return n;
+      });
+    }
+    // apagou: fica escondida de vez (uma atualização atrasada não a traz de volta)
   }
+  const cartelasNaLista = cartelas.filter((c) => !apagando.has(c.id));
 
   return (
     <div className="space-y-5">
@@ -347,7 +366,7 @@ export function BingoSorteio({
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
-            <Grid3x3 className="h-5 w-5 text-emerald-600" /> Cartelas ({cartelas.length})
+            <Grid3x3 className="h-5 w-5 text-emerald-600" /> Cartelas ({cartelasNaLista.length})
           </h2>
           <Button
             type="button"
@@ -360,13 +379,14 @@ export function BingoSorteio({
             <Plus className="h-4 w-4" /> Cadastrar cartela
           </Button>
         </div>
-        {cartelas.length === 0 ? (
+        <AvisoDeErro erro={erroCartela} onFechar={() => setErroCartela(null)} />
+        {cartelasNaLista.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
             Cadastre as cartelas (o número ou o nome e os números de cada uma) para ver quem está perto de ganhar.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
-            {[...cartelas]
+            {[...cartelasNaLista]
               .sort((a, b) => a.identificacao.localeCompare(b.identificacao, "pt-BR", { numeric: true }))
               .map((c) => {
                 const faltam = c.numeros.filter((n) => !saiu.has(n)).length;
@@ -391,8 +411,7 @@ export function BingoSorteio({
                     </button>
                     <button
                       type="button"
-                      onClick={() => tirarCartela(c)}
-                      disabled={isPending}
+                      onClick={() => void tirarCartela(c)}
                       className="rounded-lg p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
                       aria-label={`Apagar a cartela ${c.identificacao}`}
                     >
