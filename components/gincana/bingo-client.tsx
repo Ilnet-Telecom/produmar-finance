@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, Copy, Dices, Grid3x3, Loader2, Pencil, Plus, RotateCcw, Trash2, Trophy, Tv, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Camera, Check, Copy, Dices, Grid3x3, Loader2, Pencil, Plus, RotateCcw, Trash2, Trophy, Tv, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,6 +30,8 @@ import {
   type EstadoDaProva,
 } from "@/app/(app)/gincana/actions";
 import type { GincanaBingoCartela } from "@/lib/types";
+import { lerCartelaPelaFoto } from "@/app/(app)/gincana/cartela-foto-actions";
+import { comprimirImagem } from "@/lib/comprimir-imagem";
 import { AvisoDeErro } from "./compartilhado";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -651,9 +653,17 @@ function CartelaDialog({
   const [isPending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
   const [dados, setDados] = useState<Record<CampoCartela, string>>({ identificacao: "", numeros: "" });
+  // a cartela pela foto: a IA lê os números e a tela mostra para conferir
+  const campoFoto = useRef<HTMLInputElement>(null);
+  const [lendo, setLendo] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [lida, setLida] = useState<{ quantos: number; duvidas: number[]; descartados: number[] } | null>(null);
 
   useEffect(() => {
     if (!aberto) return;
+    setFotoUrl(null);
+    setLida(null);
+    setLendo(false);
     setDados(
       cartela
         ? { identificacao: cartela.identificacao, numeros: [...cartela.numeros].sort((a, b) => a - b).join(",") }
@@ -694,6 +704,81 @@ function CartelaDialog({
   const fluxo = usePassoAPasso(passosDef, dados, aberto, cartela !== null);
   const { passo, passos, idx } = fluxo;
 
+  async function onFoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const original = e.target.files?.[0];
+    // permite tirar outra foto logo em seguida (mesmo arquivo não dispara change)
+    e.target.value = "";
+    if (!original) return;
+    setErro(null);
+    setLida(null);
+    setLendo(true);
+    try {
+      const foto = await comprimirImagem(original);
+      setFotoUrl(URL.createObjectURL(foto));
+      const fd = new FormData();
+      fd.append("prova_id", provaId);
+      fd.append("foto", foto);
+      const r = await lerCartelaPelaFoto(fd);
+      if ("error" in r) setErro(r.error);
+      else if ("recusada" in r) setErro(r.recusada);
+      else {
+        const c = r.cartela;
+        setDados((d) => ({
+          identificacao: d.identificacao.trim() || c.identificacao,
+          numeros: c.numeros.join(","),
+        }));
+        setLida({ quantos: c.numeros.length, duvidas: c.duvidas, descartados: c.descartados });
+        // vai direto para conferir: o número da cartela e os números lidos
+        fluxo.irParaRevisao();
+      }
+    } catch {
+      setErro("Não deu para enviar a foto — confira a internet e tente de novo");
+    } finally {
+      setLendo(false);
+    }
+  }
+
+  // a cartela de 75 tem 24 números: avisa quando a leitura não bate
+  const esperado = total === 75 ? 24 : null;
+  const avisoLeitura = lida && (
+    <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+      <p className="font-semibold">
+        Li {lida.quantos} {lida.quantos === 1 ? "número" : "números"} na foto
+        {esperado && lida.quantos !== esperado ? ` — a cartela comum tem ${esperado}` : ""}. Confira com a cartela na mão
+        antes de salvar; toque nos números para corrigir.
+      </p>
+      {lida.duvidas.length > 0 && <p>Difíceis de ler, confira: {lida.duvidas.join(", ")}.</p>}
+      {lida.descartados.length > 0 && <p>Deixei de fora (não existem neste bingo): {lida.descartados.join(", ")}.</p>}
+    </div>
+  );
+
+  const botaoFoto = (
+    <div className="space-y-2">
+      <input ref={campoFoto} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFoto} />
+      <Button
+        type="button"
+        onClick={() => campoFoto.current?.click()}
+        disabled={lendo}
+        className="h-12 w-full bg-blue-700 text-base hover:bg-blue-800"
+      >
+        {lendo ? (
+          <>
+            <Loader2 className="h-5 w-5 animate-spin" /> Lendo os números...
+          </>
+        ) : (
+          <>
+            <Camera className="h-5 w-5" /> {fotoUrl ? "Tirar outra foto" : "Tirar foto da cartela"}
+          </>
+        )}
+      </Button>
+      {!fotoUrl && !lendo && (
+        <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+          Uma cartela por foto, de perto e com luz. O sistema lê os números e você confere antes de salvar.
+        </p>
+      )}
+    </div>
+  );
+
   function salvar() {
     setErro(null);
     const identificacao = dados.identificacao.trim();
@@ -725,6 +810,8 @@ function CartelaDialog({
             <Check className="h-4 w-4 flex-shrink-0" /> Cartela {ultimaSalva} salva. Agora a próxima — ou feche para parar.
           </p>
         )}
+        {passo && idx === 0 && botaoFoto}
+        {passo && erro && <AvisoDeErro erro={erro} />}
         {passo ? (
           <PerguntaDoPasso
             passo={passo}
@@ -741,8 +828,14 @@ function CartelaDialog({
           />
         ) : (
           <div className="space-y-4">
+            {fotoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={fotoUrl} alt="Foto da cartela" className="max-h-56 w-full rounded-lg object-contain bg-slate-100 dark:bg-slate-800" />
+            )}
+            {avisoLeitura}
             <RevisaoDosPassos passos={passos} dados={dados} onEditar={fluxo.editar} avisoEmBranco="Toque para corrigir." />
             <AvisoDeErro erro={erro} />
+            {!cartela && botaoFoto}
             <DialogFooter className={STICKY_FOOTER}>
               <Button
                 type="button"
