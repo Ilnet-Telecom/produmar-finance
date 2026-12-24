@@ -1161,6 +1161,20 @@ export async function salvarCartela(input: {
   return { ok: true };
 }
 
+/** Só o nome de quem comprou, direto da lista (migration 180). Vazio = não vendida. */
+export async function salvarComprador(id: string, nome: string): Promise<Simples> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("gincana_bingo_cartelas")
+    .update({ comprador: limparNome(nome ?? "", 80) || null })
+    .eq("id", id)
+    .select("id");
+  if (error) return { error: erroDaGincana(error) };
+  if (!data || data.length === 0) return { error: "Esta cartela não existe mais, ou o seu login não tem o módulo Gincana." };
+  revalidar();
+  return { ok: true };
+}
+
 export async function apagarCartela(id: string): Promise<Simples> {
   const supabase = createClient();
   const acesso = await conferirAcesso(supabase);

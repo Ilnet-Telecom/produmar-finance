@@ -24,6 +24,7 @@ import {
   apagarCartela,
   desfazerUltimaBola,
   salvarCartela,
+  salvarComprador,
   mudarTotalDoBingo,
   recomecarBingo,
   sortearBola,
@@ -60,6 +61,8 @@ export function BingoSorteio({
   const [recem, setRecem] = useState<number | null>(null);
   // a cartela aberta no cadastro: "nova" ou a que está sendo corrigida
   const [cartelaAberta, setCartelaAberta] = useState<GincanaBingoCartela | "nova" | null>(null);
+  // a cartela que está recebendo o nome de quem comprou
+  const [vendendo, setVendendo] = useState<GincanaBingoCartela | null>(null);
   const [ultimaSalva, setUltimaSalva] = useState<string | null>(null);
 
   const ordem = useMemo(() => [...bolas].sort((a, b) => a.ordem - b.ordem), [bolas]);
@@ -391,8 +394,8 @@ export function BingoSorteio({
         </div>
         {cartelasNaLista.some((c) => !cartelaConcorre(c)) && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-            {cartelasNaLista.filter((c) => !cartelaConcorre(c)).length} sem comprador: não concorrem. Toque no lápis para
-            colocar o nome.
+            {cartelasNaLista.filter((c) => !cartelaConcorre(c)).length} sem comprador: não concorrem. Toque em
+            &quot;Colocar comprador&quot; na cartela vendida.
           </p>
         )}
         <AvisoDeErro erro={erroCartela} onFechar={() => setErroCartela(null)} />
@@ -417,9 +420,14 @@ export function BingoSorteio({
                       {cartelaConcorre(c) ? (
                         <span className="block truncate text-sm font-semibold text-emerald-700 dark:text-emerald-400">{c.comprador}</span>
                       ) : (
-                        <span className="block text-sm font-semibold text-amber-700 dark:text-amber-400">Sem comprador · não concorre</span>
+                        <span className="block text-sm font-semibold text-amber-700 dark:text-amber-400">Não concorre</span>
                       )}
                     </span>
+                    {!cartelaConcorre(c) && (
+                      <Button type="button" variant="outline" onClick={() => setVendendo(c)} className="h-10 flex-shrink-0 px-3">
+                        Colocar comprador
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -462,6 +470,16 @@ export function BingoSorteio({
             setUltimaSalva(identificacao);
             setTimeout(() => setCartelaAberta("nova"), 60);
           }
+        }}
+      />
+
+      <CompradorDialog
+        cartela={vendendo}
+        compradores={compradores}
+        onClose={() => setVendendo(null)}
+        onSalvou={async () => {
+          await atualizar();
+          setVendendo(null);
         }}
       />
 
@@ -605,6 +623,82 @@ function TotalDialog({
             </DialogFooter>
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUEM COMPROU (migration 180): uma pergunta só, o OK já salva
+// ─────────────────────────────────────────────────────────────────────────────
+
+function CompradorDialog({
+  cartela,
+  compradores,
+  onClose,
+  onSalvou,
+}: {
+  cartela: GincanaBingoCartela | null;
+  compradores: string[];
+  onClose: () => void;
+  onSalvou: () => Promise<void>;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [erro, setErro] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const id = cartela?.id;
+
+  useEffect(() => {
+    setNome("");
+    setErro(null);
+  }, [id]);
+
+  function salvar() {
+    if (!id || isPending) return;
+    if (!nome.trim()) {
+      setErro("Escreva o nome de quem comprou.");
+      return;
+    }
+    setErro(null);
+    startTransition(async () => {
+      try {
+        const falha = actionError(await salvarComprador(id, nome));
+        if (falha) setErro(falha);
+        else await onSalvou();
+      } catch {
+        setErro("Sem conexão: o nome não foi salvo. Tente de novo.");
+      }
+    });
+  }
+
+  return (
+    <Dialog open={cartela !== null} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="dark:text-slate-100">Cartela {cartela?.identificacao}</DialogTitle>
+        </DialogHeader>
+        <PerguntaDoPasso
+          passo={{
+            campo: "comprador",
+            secao: "Comprador",
+            pergunta: "Quem comprou a cartela?",
+            tipo: "texto",
+            maiusculo: true,
+            obrigatorio: true,
+            placeholder: "ex: MARIA",
+            sugestoes: compradores,
+          }}
+          idx={0}
+          total={1}
+          valor={nome}
+          onMudar={(v) => setNome(v.toLocaleUpperCase("pt-BR"))}
+          onAvancar={salvar}
+          onVoltar={onClose}
+          onRevisao={salvar}
+          daRevisao
+          extra={isPending ? <p className="text-sm text-slate-500 dark:text-slate-400">Salvando...</p> : undefined}
+        />
+        <AvisoDeErro erro={erro} />
       </DialogContent>
     </Dialog>
   );
