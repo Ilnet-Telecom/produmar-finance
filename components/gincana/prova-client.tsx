@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, ClipboardList, Pencil, RotateCcw, Trash2, Trophy } from "lucide-react";
+import { Check, ClipboardList, Pencil, RotateCcw, Trash2, Trophy, Tv } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,6 +54,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   const { prova, participantes, pontos, membros, premios } = estado;
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
+  const quiz = prova.tipo === "pontos" && /\bquiz\b/i.test(prova.nome);
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
 
   const [zerado, setZerado] = useState<string | null>(null);
@@ -129,8 +130,23 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
       {leilao && <LeilaoCaixa estado={estado} atualizar={atualizar} />}
       {bingo && <BingoSorteio estado={estado} atualizar={atualizar} />}
 
+      {/* a prova chamada "quiz" abre as perguntas no telão, que já grava os pontos */}
+      {quiz && (
+        <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+          <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+            <Tv className="h-5 w-5 text-blue-600" /> Quiz no telão
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Aperte a letra que cada equipe respondeu. Cada acerto vale 3 pontos e vai sozinho para o placar da gincana.
+          </p>
+          <Button className="h-11" onClick={() => window.open(`/gincana-quiz/${prova.id}`, "_blank")}>
+            <Tv className="h-4 w-4" /> Abrir o quiz
+          </Button>
+        </section>
+      )}
+
       {/* a chegada dos membros pelo QR code (migration 179) */}
-      {prova.tipo === "pontos" && <PresencaDaProva estado={estado} atualizar={atualizar} />}
+      {prova.tipo === "pontos" && !quiz && <PresencaDaProva estado={estado} atualizar={atualizar} />}
 
       {/* o leilão é à parte da gincana: não entra no placar */}
       {!leilao && (
