@@ -155,3 +155,8 @@ export function calcularPontualidade(
   for (const id of [...venceAntes, ...venceInicio]) equipes[id].pontos += PONTOS_DA_PONTUALIDADE;
   return { primeiro, equipes, venceAntes, venceInicio };
 }
+
+/** A prova de presença por chamada (migration 182) é a prova com pontos que tem "presença" no nome. */
+export function ehProvaDePresenca(p: { tipo: string; nome: string }): boolean {
+  return p.tipo === "pontos" && /presen[çc]a/i.test(p.nome);
+}

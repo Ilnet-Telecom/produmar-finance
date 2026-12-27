@@ -3348,6 +3348,13 @@ export interface GincanaPresenca {
   manual: boolean;
 }
 
+/** Um ponto da prova de presença: a equipe que se reuniu na chamada (migration 182). */
+export interface GincanaChamada {
+  id: string;
+  equipe_id: string;
+  created_at: string;
+}
+
 /** Uma cartela do bingo: quem/qual é e os números dela (migration 175). */
 export interface GincanaBingoCartela {
   id: string;

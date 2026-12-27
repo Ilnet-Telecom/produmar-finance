@@ -19,7 +19,7 @@ import {
 import { FOOTER_CANCEL, FOOTER_SUBMIT, STICKY_FOOTER } from "@/components/alugueis/alugueis-shared";
 import { actionError } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
-import { formatIlnet } from "@/lib/gincana";
+import { ehProvaDePresenca, formatIlnet } from "@/lib/gincana";
 import {
   apagarProva,
   mudarObservacao,
@@ -35,6 +35,7 @@ import { BingoSorteio } from "./bingo-client";
 import { BotaoVoltar } from "./botao-voltar";
 import { PremiosDaProva } from "./equipes-client";
 import { PresencaDaProva } from "./presenca-prova";
+import { ChamadasDaProva } from "./chamadas-prova";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UMA PROVA DA GINCANA (migration 165)
@@ -55,6 +56,7 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
   const quiz = prova.tipo === "pontos" && /\bquiz\b/i.test(prova.nome);
+  const chamada = ehProvaDePresenca(prova);
   const { rotulo, Icone } = TIPOS_DE_PROVA[prova.tipo];
 
   const [zerado, setZerado] = useState<string | null>(null);
@@ -145,8 +147,10 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
         </section>
       )}
 
+      {chamada && <ChamadasDaProva estado={estado} atualizar={atualizar} />}
+
       {/* a chegada dos membros pelo QR code (migration 179) */}
-      {prova.tipo === "pontos" && !quiz && <PresencaDaProva estado={estado} atualizar={atualizar} />}
+      {prova.tipo === "pontos" && !quiz && !chamada && <PresencaDaProva estado={estado} atualizar={atualizar} />}
 
       {/* o leilão é à parte da gincana: não entra no placar */}
       {!leilao && (

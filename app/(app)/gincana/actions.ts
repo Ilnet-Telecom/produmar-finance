@@ -4,11 +4,12 @@ import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { calcularPontualidade, formatIlnet } from "@/lib/gincana";
+import { calcularPontualidade, ehProvaDePresenca, formatIlnet } from "@/lib/gincana";
 import type {
   Gincana,
   GincanaBingoBola,
   GincanaBingoCartela,
+  GincanaChamada,
   GincanaCobranca,
   GincanaCredito,
   GincanaItem,
@@ -74,6 +75,8 @@ export interface EstadoDaProva {
   premios: GincanaPremio[];
   /** Quem já chegou, do primeiro ao último — só na prova com QR (migration 179). */
   presencas: GincanaPresenca[];
+  /** Os pontos dados nas chamadas, do mais novo ao mais antigo — só na prova de presença (migration 182). */
+  chamadas: GincanaChamada[];
 }
 
 function erroDaGincana(error: { code?: string; message: string }): string {
@@ -450,7 +453,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
 
   const leilao = prova.tipo === "leilao";
   const bingo = prova.tipo === "bingo";
-  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes, memRes, preRes, chRes] = await Promise.all([
+  const [gRes, partRes, cRes, itRes, ptsRes, crRes, lRes, bRes, ctRes, memRes, preRes, chRes, chamRes] = await Promise.all([
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
@@ -488,8 +491,11 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     prova.presenca_token
       ? supabase.from("gincana_presencas").select("id, prova_id, equipe_id, membro_id, aparelho, chegou_em").eq("prova_id", provaId).order("chegou_em")
       : Promise.resolve({ data: [], error: null }),
+    ehProvaDePresenca(prova as GincanaProva)
+      ? supabase.from("gincana_chamadas").select("id, equipe_id, created_at").eq("prova_id", provaId).order("created_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error ?? memRes.error ?? preRes.error ?? chRes.error;
+  const erro = gRes.error ?? partRes.error ?? cRes.error ?? itRes.error ?? ptsRes.error ?? crRes.error ?? lRes.error ?? bRes.error ?? ctRes.error ?? memRes.error ?? preRes.error ?? chRes.error ?? chamRes.error;
   if (erro || !gRes.data) return { error: erroDaGincana(erro ?? { message: "Gincana não encontrada" }) };
   return {
     gincana: gRes.data as Gincana,
@@ -508,6 +514,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
       chegou_em: c.chegou_em as string,
       manual: !c.aparelho,
     })),
+    chamadas: (chamRes.data as GincanaChamada[]) ?? [],
     cartelas: ((ctRes.data as GincanaBingoCartela[]) ?? []).map((c) => ({ ...c, numeros: (c.numeros ?? []).map(Number) })),
     membros: (memRes.data as GincanaMembro[]) ?? [],
     premios: ((preRes.data as GincanaPremio[]) ?? []).map((p) => ({ ...p, valor: Number(p.valor) })),
@@ -1424,4 +1431,24 @@ export async function lancarPontualidade(provaId: string): Promise<Simples> {
     provaId,
     pontos: Object.fromEntries(Object.entries(r.equipes).map(([id, e]) => [id, e.pontos])),
   });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A PROVA DE PRESENÇA: 1 ponto por chamada (migration 182)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A equipe se reuniu no local na chamada: ganha 1 ponto, somado no placar. */
+export async function marcarChamada(provaId: string, equipeId: string): Promise<Simples> {
+  const { error } = await createClient().rpc("gincana_marcar_chamada", { p_prova: provaId, p_equipe: equipeId });
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
+}
+
+/** Marcou a equipe errada: apaga a chamada e tira o ponto. */
+export async function desfazerChamada(id: string): Promise<Simples> {
+  const { error } = await createClient().rpc("gincana_desfazer_chamada", { p_chamada: id });
+  if (error) return { error: erroDaGincana(error) };
+  revalidar();
+  return { ok: true };
 }
