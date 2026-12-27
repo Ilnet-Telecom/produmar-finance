@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Check, ClipboardList, Pencil, RotateCcw, Trash2, Trophy, Tv } from "lucide-react";
+import { Check, ClipboardList, Pencil, RotateCcw, Trash2, Timer, Trophy, Tv } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -145,6 +145,13 @@ export function ProvaClient({ inicial }: { inicial: EstadoDaProva }) {
             <Tv className="h-4 w-4" /> Abrir o quiz
           </Button>
         </section>
+      )}
+
+      {/* 1 minuto no telão; no fim, um toque na equipe que ganhou */}
+      {prova.tipo === "pontos" && !quiz && (
+        <Button className="h-12 w-full text-base" onClick={() => window.open(`/gincana-cronometro/${prova.id}`, "_blank")}>
+          <Timer className="h-5 w-5" /> Cronômetro de 1 minuto no telão
+        </Button>
       )}
 
       {chamada && <ChamadasDaProva estado={estado} atualizar={atualizar} />}
