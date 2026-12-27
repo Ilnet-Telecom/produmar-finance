@@ -92,7 +92,7 @@ async function participanteDoLink(
 export async function estadoDaCarteira(token: string): Promise<EstadoDaCarteira | { error: string }> {
   let admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O sistema está sem conexão com o banco. Avise o leiloeiro." };
   }
@@ -225,7 +225,7 @@ export async function ofertarLance(
 ): Promise<{ ok: true } | { error: string }> {
   let admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O sistema está sem conexão com o banco. Avise o leiloeiro." };
   }
@@ -256,7 +256,7 @@ export async function ofertarLance(
 export async function pagarCobranca(token: string, cobrancaId: string): Promise<{ ok: true } | { error: string }> {
   let admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O sistema está sem conexão com o banco. Avise o leiloeiro." };
   }

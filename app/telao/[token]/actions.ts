@@ -51,7 +51,7 @@ export async function estadoDoTelao(token: string): Promise<EstadoDoTelao | { er
 
   let admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O servidor está sem a chave do banco." };
   }
@@ -142,7 +142,7 @@ export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { er
 
   let admin;
   try {
-    admin = createAdminClient();
+    admin = createAdminClient({ semCache: true });
   } catch {
     return { error: "O servidor está sem a chave do banco." };
   }
@@ -182,7 +182,7 @@ export async function estadoDoBingo(token: string): Promise<EstadoDoBingo | { er
 export async function tipoDoTelao(token: string): Promise<"leilao" | "bingo" | null> {
   if (!TOKEN.test(token ?? "")) return null;
   try {
-    const { data } = await createAdminClient().from("gincana_provas").select("tipo").eq("telao_token", token).maybeSingle();
+    const { data } = await createAdminClient({ semCache: true }).from("gincana_provas").select("tipo").eq("telao_token", token).maybeSingle();
     return data?.tipo === "bingo" ? "bingo" : data?.tipo === "leilao" ? "leilao" : null;
   } catch {
     return null;
