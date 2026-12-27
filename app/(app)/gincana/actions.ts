@@ -693,15 +693,18 @@ export async function apagarItem(id: string): Promise<Simples> {
 }
 
 /**
- * O leiloeiro adiciona dinheiro de brincadeira na carteira de um participante
- * do leilão. Entra na hora: o celular dele e o caixa mostram o saldo novo.
+ * O leiloeiro lança saldo avulso na carteira de um ou mais participantes do
+ * leilão (o mesmo valor para cada um). Entra para todos ou para ninguém, e na
+ * hora: o celular deles e o caixa mostram o saldo novo.
  */
 export async function adicionarDinheiro(input: {
   provaId: string;
-  participanteId: string;
+  participanteIds: string[];
   valor: number;
   motivo?: string;
-}): Promise<ComId> {
+}): Promise<Simples> {
+  const ids = Array.from(new Set(input.participanteIds));
+  if (ids.length === 0) return { error: "Escolha pelo menos um participante." };
   const valor = centavos(input.valor);
   if (!Number.isFinite(valor) || valor <= 0) return { error: "Informe quanto vai entrar na carteira." };
   if (valor > 9_999_999) return { error: "Valor grande demais." };
@@ -715,31 +718,29 @@ export async function adicionarDinheiro(input: {
 
   const [provaRes, partRes] = await Promise.all([
     supabase.from("gincana_provas").select("id, gincana_id, tipo").eq("id", input.provaId).single(),
-    supabase.from("gincana_participantes").select("id, nome, prova_id").eq("id", input.participanteId).single(),
+    supabase.from("gincana_participantes").select("id").eq("prova_id", input.provaId).in("id", ids),
   ]);
   const prova = provaRes.data;
-  const p = partRes.data;
   const erro = provaRes.error ?? partRes.error;
-  if (erro || !prova || !p) return { error: erroDaGincana(erro ?? { message: "Leilão ou participante não encontrado" }) };
+  if (erro || !prova) return { error: erroDaGincana(erro ?? { message: "Leilão não encontrado" }) };
   if (prova.tipo !== "leilao") return { error: "Esta prova não é um leilão." };
-  if (p.prova_id !== prova.id) return { error: `${p.nome} não está neste leilão.` };
+  if ((partRes.data ?? []).length !== ids.length)
+    return { error: "Um dos escolhidos não está mais neste leilão. Escolha de novo." };
 
-  const { data, error } = await supabase
-    .from("gincana_creditos")
-    .insert({
+  const { error } = await supabase.from("gincana_creditos").insert(
+    ids.map((id) => ({
       gincana_id: prova.gincana_id,
       prova_id: prova.id,
-      participante_id: p.id,
+      participante_id: id,
       valor,
       motivo,
       created_by: user.id,
-    })
-    .select("id")
-    .single();
-  if (error || !data) return { error: erroDaGincana(error ?? { message: "Não foi possível adicionar" }) };
+    }))
+  );
+  if (error) return { error: erroDaGincana(error) };
 
   revalidar(prova.gincana_id as string);
-  return { ok: true, id: data.id };
+  return { ok: true };
 }
 
 /**

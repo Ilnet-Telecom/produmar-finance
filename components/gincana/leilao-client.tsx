@@ -238,7 +238,7 @@ export function LeilaoCaixa({
           disabled={participantes.length === 0}
           className="h-12 w-full border-emerald-300 px-5 text-base text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 sm:w-auto"
         >
-          <Coins className="h-5 w-5" /> Adicionar dinheiro
+          <Coins className="h-5 w-5" /> Lançar saldo avulso
         </Button>
       </div>
       {participantes.length === 0 && (
@@ -672,7 +672,7 @@ export function LeilaoCaixa({
                 <button
                   type="button"
                   onClick={() => setDinheiro(p.id)}
-                  aria-label={`Adicionar dinheiro para ${p.nome}`}
+                  aria-label={`Lançar saldo avulso para ${p.nome}`}
                   className="flex h-11 flex-shrink-0 items-center gap-1 rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                 >
                   <Plus className="h-4 w-4" /> IL$
@@ -1339,6 +1339,10 @@ function ItemDialog({
 // carteira de um participante. Entra na hora no celular dele.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** O prêmio de quem se destaca numa prova; dá para trocar na hora. */
+const SALDO_AVULSO_PADRAO = 50;
+
+/** "participante" guarda os ids dos escolhidos, separados por vírgula. */
 type CampoDinheiro = "participante" | "valor" | "motivo";
 type DadosDinheiro = Record<CampoDinheiro, string>;
 
@@ -1365,13 +1369,13 @@ function DinheiroDialog({
 
   useEffect(() => {
     if (!aberto) return;
-    setDados({ participante: participanteInicial, valor: "", motivo: "" });
+    setDados({ participante: participanteInicial, valor: paraCampo(SALDO_AVULSO_PADRAO), motivo: "" });
     setErro(null);
     // abrir o diálogo é o gatilho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto]);
 
-  const escolhido = participantes.find((p) => p.id === dados.participante) ?? null;
+  const escolhidos = participantes.filter((p) => dados.participante.split(",").includes(p.id));
   const travado = !!participanteInicial;
 
   const passosDef = useMemo<PassoDef<CampoDinheiro>[]>(
@@ -1379,41 +1383,52 @@ function DinheiroDialog({
       {
         campo: "participante",
         secao: "Dinheiro",
-        pergunta: "Para quem vai o dinheiro?",
+        pergunta: "Quem ganhou? Pode marcar mais de um.",
         tipo: "especial",
         obrigatorio: true,
         quando: () => !travado,
-        mostrar: (v) => participantes.find((p) => p.id === v)?.nome ?? "",
-        especial: (valor, mudarV, avancar) => (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {participantes.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  mudarV(p.id);
-                  setTimeout(avancar, 120);
-                }}
-                className={cn(
-                  "min-h-[52px] rounded-xl border px-3 py-2 text-left transition-colors",
-                  valor === p.id
-                    ? "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                )}
-              >
-                <span className="block truncate font-semibold">{p.nome}</span>
-                <span className={cn("block text-xs tabular-nums", valor === p.id ? "text-emerald-100" : "text-slate-500 dark:text-slate-400")}>
-                  saldo {formatIlnet(saldoDe(p))}
-                </span>
-              </button>
-            ))}
-          </div>
-        ),
+        mostrar: (v) => {
+          const ids = v.split(",");
+          return participantes.filter((p) => ids.includes(p.id)).map((p) => p.nome).join(", ");
+        },
+        especial: (valor, mudarV) => {
+          const ids = valor ? valor.split(",") : [];
+          const emOrdem = [...participantes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+          return (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {emOrdem.map((p) => {
+                const marcado = ids.includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={marcado}
+                    onClick={() => mudarV((marcado ? ids.filter((i) => i !== p.id) : [...ids, p.id]).join(","))}
+                    className={cn(
+                      "flex min-h-[52px] items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors",
+                      marcado
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    )}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{p.nome}</span>
+                      <span className={cn("block text-xs tabular-nums", marcado ? "text-emerald-100" : "text-slate-500 dark:text-slate-400")}>
+                        saldo {formatIlnet(saldoDe(p))}
+                      </span>
+                    </span>
+                    {marcado && <Check className="h-5 w-5 flex-shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        },
       },
       {
         campo: "valor",
         secao: "Dinheiro",
-        pergunta: "Quanto vai entrar na carteira?",
+        pergunta: "Quanto cada um ganha?",
         tipo: "dinheiro",
     mostrar: (v) => `IL$ ${v}`,
         obrigatorio: true,
@@ -1421,10 +1436,10 @@ function DinheiroDialog({
       {
         campo: "motivo",
         secao: "Dinheiro",
-        pergunta: "Por quê? (opcional)",
+        pergunta: "Em qual prova se destacou? (opcional)",
         tipo: "texto",
         maiusculo: true,
-        placeholder: "ex: Prêmio da corrida",
+        placeholder: "ex: Corrida do bambolê",
         dica: "Aparece na carteira do participante. Pode deixar em branco.",
       },
     ],
@@ -1437,13 +1452,13 @@ function DinheiroDialog({
 
   function salvar() {
     setErro(null);
-    if (!escolhido || valor <= 0) {
-      setErro("Escolha o participante e o valor.");
+    if (escolhidos.length === 0 || valor <= 0) {
+      setErro("Escolha quem ganhou e o valor.");
       return;
     }
     startTransition(async () => {
       const falha = actionError(
-        await adicionarDinheiro({ provaId, participanteId: escolhido.id, valor, motivo: dados.motivo })
+        await adicionarDinheiro({ provaId, participanteIds: escolhidos.map((p) => p.id), valor, motivo: dados.motivo })
       );
       if (falha) {
         setErro(falha);
@@ -1465,9 +1480,9 @@ function DinheiroDialog({
             <span className="min-w-0 truncate">
               {fluxo.naRevisao
                 ? "Conferir"
-                : travado && escolhido
-                  ? `Adicionar dinheiro: ${escolhido.nome}`
-                  : "Adicionar dinheiro"}
+                : travado && escolhidos[0]
+                  ? `Saldo avulso: ${escolhidos[0].nome}`
+                  : "Lançar saldo avulso"}
             </span>
           </DialogTitle>
         </DialogHeader>
@@ -1485,19 +1500,25 @@ function DinheiroDialog({
             onRevisao={fluxo.irParaRevisao}
             daRevisao={fluxo.daRevisao}
             extra={
-              passo.campo === "valor" && escolhido ? (
+              passo.campo === "participante" ? (
                 <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {escolhido.nome} tem {formatIlnet(saldoDe(escolhido))}
-                  {valor > 0 && <> — vai ficar com {formatIlnet(saldoDe(escolhido) + valor)}</>}
+                  {escolhidos.length === 0
+                    ? "Ninguém marcado ainda."
+                    : `${escolhidos.length} ${escolhidos.length === 1 ? "marcado" : "marcados"}`}
+                </p>
+              ) : passo.campo === "valor" && escolhidos.length === 1 ? (
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                  {escolhidos[0].nome} tem {formatIlnet(saldoDe(escolhidos[0]))}
+                  {valor > 0 && <> — vai ficar com {formatIlnet(saldoDe(escolhidos[0]) + valor)}</>}
                 </p>
               ) : undefined
             }
           />
         ) : (
           <div className="space-y-4">
-            {travado && escolhido && (
+            {travado && escolhidos[0] && (
               <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
-                Para: {escolhido.nome}
+                Para: {escolhidos[0].nome}
               </p>
             )}
             <RevisaoDosPassos
@@ -1506,10 +1527,15 @@ function DinheiroDialog({
               onEditar={fluxo.editar}
               avisoEmBranco="Toque em qualquer item para corrigir."
             />
-            {escolhido && valor > 0 && (
+            {escolhidos.length === 1 && valor > 0 && (
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                A carteira de {escolhido.nome} vai de {formatIlnet(saldoDe(escolhido))} para{" "}
-                <b>{formatIlnet(saldoDe(escolhido) + valor)}</b>. Aparece na hora no celular dele.
+                A carteira de {escolhidos[0].nome} vai de {formatIlnet(saldoDe(escolhidos[0]))} para{" "}
+                <b>{formatIlnet(saldoDe(escolhidos[0]) + valor)}</b>. Aparece na hora no celular.
+              </p>
+            )}
+            {escolhidos.length > 1 && valor > 0 && (
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                <b>{formatIlnet(valor)}</b> para cada um dos {escolhidos.length} participantes. Aparece na hora no celular deles.
               </p>
             )}
             <AvisoDeErro erro={erro} />
@@ -1529,7 +1555,9 @@ function DinheiroDialog({
                 disabled={isPending || fluxo.faltando.length > 0}
                 className={cn(FOOTER_SUBMIT, "h-11 bg-emerald-600 hover:bg-emerald-700 sm:h-10")}
               >
-                {isPending ? "Adicionando..." : `Adicionar ${valor > 0 ? formatIlnet(valor) : ""}`}
+                {isPending
+                  ? "Lançando..."
+                  : `Lançar ${valor > 0 ? formatIlnet(valor) : ""}${escolhidos.length > 1 ? " para cada" : ""}`}
               </Button>
             </DialogFooter>
           </div>
