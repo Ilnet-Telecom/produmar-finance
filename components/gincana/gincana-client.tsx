@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, ChevronRight, Medal, Plus, Trash2, Trophy, UserPlus } from "lucide-react";
+import { Check, ChevronRight, Medal, Plus, Trash2, Trophy, Tv, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -170,9 +170,14 @@ export function GincanaClient({ inicial }: { inicial: EstadoDaGincana }) {
 
       {/* O placar */}
       <section className="space-y-2">
-        <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
-          <Trophy className="h-5 w-5 text-amber-500" /> Placar
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+            <Trophy className="h-5 w-5 text-amber-500" /> Placar
+          </h2>
+          <Button variant="outline" className="h-10" onClick={() => window.open(`/gincana-placar/${gincana.id}`, "_blank")}>
+            <Tv className="h-4 w-4" /> Placar no telão
+          </Button>
+        </div>
         {!temPontos ? (
           <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
             Nenhuma equipe pontuou ainda. Abra uma prova e lance os pontos de cada equipe.
