@@ -9,7 +9,7 @@ import { diaDaPresenca, horaDaPresenca, janelaDaPresenca } from "@/lib/gincana";
  * A PRESENÇA PELO QR CODE (migration 179) — sem login.
  *
  * O membro aponta a câmera para o QR no local da prova e esta página abre: ele
- * toca na equipe e no nome, e a hora da chegada é gravada pelo relógio do
+ * toca no nome (a equipe vem do cadastro), e a hora da chegada é gravada pelo relógio do
  * banco. A chave do link é conferida a cada chamada. Cada membro registra uma
  * vez, e cada celular (um cookie) registra uma pessoa só.
  */

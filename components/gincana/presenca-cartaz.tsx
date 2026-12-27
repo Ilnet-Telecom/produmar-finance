@@ -26,7 +26,7 @@ export function CartazDaPresenca({ token, prova, inicio }: { token: string; prov
       {qr && <img src={qr} alt="QR code para registrar a chegada" className="w-full max-w-[440px]" />}
       <div className="max-w-xl space-y-1">
         <p className="text-2xl font-bold">Chegou? Aponte a câmera do celular</p>
-        <p className="text-lg">Toque na sua equipe, no seu nome e em “Registrar”.</p>
+        <p className="text-lg">Toque no seu nome e em “Registrar minha chegada”.</p>
       </div>
       <ul className="max-w-xl space-y-1 text-left text-lg">
         <li><b>{PONTOS_DA_PONTUALIDADE} pontos</b> para a equipe do membro mais pontual</li>

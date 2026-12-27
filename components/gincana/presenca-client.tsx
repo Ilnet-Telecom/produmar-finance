@@ -13,17 +13,20 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 // REGISTRAR A CHEGADA, no celular do membro (migration 179)
 // ─────────────────────────────────────────────────────────────────────────────
-// Uma pergunta por vez: a equipe, o nome, e o botão que registra. Depois fica
-// a confirmação com a hora; abrir o QR de novo mostra a mesma confirmação.
+// Uma pergunta só, o nome (a equipe vem do cadastro), e o botão que registra.
+// Depois fica a confirmação com a hora; abrir o QR de novo mostra a mesma confirmação.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const LINHA =
   "flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 text-left text-lg font-semibold text-slate-900 active:bg-blue-50 disabled:bg-blue-600 disabled:text-blue-200";
 
+const semAcento = (s: string) =>
+  s.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+
 export function PresencaClient({ token, inicial }: { token: string; inicial: EstadoDaPresenca | { error: string } }) {
   const [estado, setEstado] = useState(inicial);
   const [minha, setMinha] = useState<ChegadaRegistrada | null>("error" in inicial ? null : inicial.minha);
-  const [equipeId, setEquipeId] = useState<string | null>(null);
+  const [busca, setBusca] = useState("");
   const [membroId, setMembroId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [gravando, setGravando] = useState(false);
@@ -37,8 +40,13 @@ export function PresencaClient({ token, inicial }: { token: string; inicial: Est
     );
   }
 
-  const equipe = estado.equipes.find((e) => e.id === equipeId) ?? null;
-  const membro = equipe?.membros.find((m) => m.id === membroId) ?? null;
+  // a pessoa toca só no nome: a equipe vem do cadastro
+  const lista = estado.equipes.flatMap((e) => e.membros.map((m) => ({ ...m, equipe: e.nome })));
+  const todos = lista
+    .map((m) => ({ ...m, repetido: lista.some((o) => o.id !== m.id && semAcento(o.nome) === semAcento(m.nome)) }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const achados = todos.filter((m) => semAcento(m.nome).includes(semAcento(busca)));
+  const membro = todos.find((m) => m.id === membroId) ?? null;
 
   async function registrar() {
     if (!membro || gravando) return;
@@ -92,38 +100,46 @@ export function PresencaClient({ token, inicial }: { token: string; inicial: Est
 
       {erro && <p className="rounded-xl bg-red-100 px-4 py-3 text-base font-semibold text-red-800">{erro}</p>}
 
-      {!equipe ? (
+      {!membro ? (
         <>
-          <h2 className="text-xl font-semibold">Qual é a sua equipe?</h2>
+          <h2 className="text-xl font-semibold">Qual é o seu nome?</h2>
+          {todos.length > 8 && (
+            <input
+              type="search"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Procurar meu nome"
+              aria-label="Procurar meu nome"
+              autoComplete="off"
+              className="h-14 w-full rounded-xl bg-white px-4 text-lg text-slate-900 placeholder:text-slate-500"
+            />
+          )}
           <div className="space-y-2">
-            {estado.equipes.map((e) => (
-              <button key={e.id} type="button" className={LINHA} onClick={() => { setEquipeId(e.id); setErro(null); }}>
-                {e.nome} <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-400" />
-              </button>
-            ))}
-          </div>
-          {estado.equipes.length === 0 && <p className="text-base text-blue-50">Nenhuma equipe cadastrada. Avise o organizador.</p>}
-        </>
-      ) : !membro ? (
-        <>
-          <Voltar onClick={() => { setEquipeId(null); setErro(null); }} />
-          <h2 className="text-xl font-semibold">{equipe.nome}: qual é o seu nome?</h2>
-          <div className="space-y-2">
-            {equipe.membros.map((m) => (
+            {achados.map((m) => (
               <button key={m.id} type="button" disabled={m.chegou} className={LINHA} onClick={() => { setMembroId(m.id); setErro(null); }}>
-                {m.nome}
+                <span>
+                  {m.nome}
+                  {/* dois membros com o mesmo nome: a equipe diz qual é qual */}
+                  {m.repetido && <span className="block text-sm font-normal">{m.equipe}</span>}
+                </span>
                 {m.chegou ? <span className="text-sm font-normal">já chegou</span> : <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-400" />}
               </button>
             ))}
           </div>
-          <p className="text-base text-blue-50">Seu nome não está na lista? Avise o organizador para ele incluir.</p>
+          {todos.length === 0 ? (
+            <p className="text-base text-blue-50">Nenhum membro cadastrado. Avise o organizador.</p>
+          ) : (
+            <p className="text-base text-blue-50">
+              {achados.length === 0 ? "Nenhum nome encontrado. " : ""}Seu nome não está na lista? Avise o organizador para ele incluir.
+            </p>
+          )}
         </>
       ) : (
         <>
           <Voltar onClick={() => { setMembroId(null); setErro(null); }} />
           <div className="rounded-2xl bg-white px-5 py-6 text-center text-slate-900">
             <p className="text-2xl font-bold">{membro.nome}</p>
-            <p className="text-lg text-slate-600">{equipe.nome}</p>
+            <p className="text-lg text-slate-600">Equipe: {membro.equipe}</p>
           </div>
           <button
             type="button"
