@@ -233,6 +233,24 @@ export async function removerParticipante(id: string): Promise<Simples> {
   return { ok: true };
 }
 
+/**
+ * Solta o nome preso a um celular pelo QR único do leilão (migration 181). A
+ * chave da carteira troca junto: o celular antigo perde o acesso.
+ */
+export async function liberarCelular(id: string): Promise<Simples> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("gincana_participantes")
+    .update({ aparelho: null, token: randomBytes(16).toString("hex") })
+    .eq("id", id)
+    .not("prova_id", "is", null)
+    .select("id");
+  if (error) return { error: erroDaGincana(error) };
+  if (!data?.length) return { error: "Participante não encontrado neste leilão." };
+  revalidar();
+  return { ok: true };
+}
+
 /** Apaga a gincana inteira: participantes, provas, pontos e caixa. */
 export async function apagarGincana(id: string): Promise<Simples> {
   const supabase = createClient();
@@ -436,7 +454,7 @@ export async function estadoDaProva(provaId: string): Promise<EstadoDaProva | { 
     supabase.from("gincanas").select("id, nome, created_by, created_at").eq("id", gincanaId).single(),
     // o leilão tem os participantes dele; a prova com pontos, os da gincana
     leilao
-      ? supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("prova_id", provaId).order("ordem")
+      ? supabase.from("gincana_participantes").select("*").eq("prova_id", provaId).order("ordem")
       : supabase.from("gincana_participantes").select("id, gincana_id, nome, token, ordem, prova_id, created_at").eq("gincana_id", gincanaId).is("prova_id", null).order("ordem"),
     leilao
       ? supabase

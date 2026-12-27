@@ -6,7 +6,7 @@ import { Check, Copy, Dices, Gavel, Loader2, Share2, Trash2, Trophy, X } from "l
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { actionError } from "@/lib/action-result";
-import { removerParticipante } from "@/app/(app)/gincana/actions";
+import { liberarCelular, removerParticipante } from "@/app/(app)/gincana/actions";
 import type { GincanaParticipante, GincanaPonto, GincanaProvaTipo } from "@/lib/types";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -174,6 +174,20 @@ export function CarteiraDialog({
     }
   }
 
+  function liberar() {
+    if (!participante) return;
+    if (!confirm(`Liberar o nome de ${participante.nome} para outro celular? O celular que está com a carteira agora perde o acesso. O saldo não muda.`)) return;
+    startTransition(async () => {
+      const falha = actionError(await liberarCelular(participante.id));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      onClose();
+      await onFeito();
+    });
+  }
+
   function remover() {
     if (!participante) return;
     if (!confirm(`Tirar ${participante.nome} do leilão?`)) return;
@@ -229,6 +243,11 @@ export function CarteiraDialog({
               </Button>
             </div>
             <AvisoDeErro erro={erro} />
+            {participante.aparelho && (
+              <Button variant="outline" className="h-11 w-full" onClick={liberar} disabled={isPending}>
+                {isPending ? "Liberando..." : "Liberar para outro celular"}
+              </Button>
+            )}
             {podeTirar && (
               <button
                 type="button"

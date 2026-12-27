@@ -3304,6 +3304,8 @@ export interface GincanaParticipante {
   ordem: number;
   /** O leilão de quem participa só dele (migration 167); null = participante da gincana. */
   prova_id?: string | null;
+  /** O celular que escolheu este nome no QR único do leilão; null = livre (migration 181). */
+  aparelho?: string | null;
   created_at: string;
 }
 

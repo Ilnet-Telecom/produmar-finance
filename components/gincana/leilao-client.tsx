@@ -620,13 +620,21 @@ export function LeilaoCaixa({
               <span className="ml-1.5 text-sm font-normal text-slate-500 dark:text-slate-400">{participantes.length}</span>
             )}
           </h2>
-          <Button variant="outline" className="h-10" onClick={() => setIncluir(true)}>
-            <UserPlus className="h-4 w-4" /> Incluir
-          </Button>
+          <div className="flex flex-shrink-0 gap-2">
+            {prova.telao_token && participantes.length > 0 && (
+              <Button className="h-10" onClick={() => window.open(`/carteira/leilao/${prova.telao_token}/cartaz`, "_blank")}>
+                <QrCode className="h-4 w-4" /> QR para todos
+              </Button>
+            )}
+            <Button variant="outline" className="h-10" onClick={() => setIncluir(true)}>
+              <UserPlus className="h-4 w-4" /> Incluir
+            </Button>
+          </div>
         </div>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           O leilão é uma brincadeira à parte da gincana: quem participa é cadastrado aqui. Toque no nome
-          para cobrar um item dele; “QR” abre a carteira para ele apontar a câmera do celular.
+          para cobrar um item dele. “QR para todos” serve para o telão: cada um escolhe o próprio nome, que
+          fica preso ao celular. “QR”, ao lado do nome, abre a carteira só daquela pessoa.
         </p>
         <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
           <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -668,6 +676,11 @@ export function LeilaoCaixa({
                     Saldo {formatIlnet(saldo)}
                     {livre < saldo && <> · livre {formatIlnet(livre)}</>}
                   </span>
+                  {p.aparelho && (
+                    <span className="flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-400">
+                      <Smartphone className="h-3.5 w-3.5" /> entrou pelo celular
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
