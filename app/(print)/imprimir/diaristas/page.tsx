@@ -8,7 +8,7 @@ import type { DiaristaDiaRow } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: { de?: string; ate?: string; diarista?: string; obra?: string };
+  searchParams: Promise<{ de?: string; ate?: string; diarista?: string; obra?: string }>;
 }
 
 /** YYYY-MM-DD ou nada — searchParams é o que o usuário digitou na URL. */
@@ -20,7 +20,8 @@ function cleanDate(v?: string): string | null {
  * Relatório de diaristas: ?de=YYYY-MM-DD&ate=YYYY-MM-DD, com os filtros
  * opcionais &diarista=<id> e &obra=<id>. Sem período, sai o mês corrente.
  */
-export default async function ImprimirDiaristasPage({ searchParams }: Props) {
+export default async function ImprimirDiaristasPage(props: Props) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

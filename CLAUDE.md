@@ -37,7 +37,7 @@ As rotas em `app/(app)/` cobrem a operação inteira: `animais`, `diaristas`, `o
 `almoxarifado`, `estoque`, `ferramentas`, `vaqueiro`, `tecnico`, `operacoes`,
 `emprestimos`, `notas-fiscais`, `contas`, `relatorios`, entre outras.
 
-**Stack:** Next.js 14 (App Router) · TypeScript · Supabase (Auth + Postgres + Storage +
+**Stack:** Next.js 16 (App Router) · TypeScript · Supabase (Auth + Postgres + Storage +
 RLS) · Tailwind · Recharts · PWA.
 
 ---
@@ -49,8 +49,9 @@ RLS) · Tailwind · Recharts · PWA.
   que a alteração não quebrou nada — não commite código sem esse check passar.
 - **`.env.local` não existe** (só o `.env.example`). Sem as chaves do Supabase,
   `npm run dev` e `npm run build` não sobem a aplicação de verdade.
-- **`npm run lint` não funciona**: o repositório não tem config de ESLint, então o
-  comando abre um assistente interativo e trava. Use o typecheck.
+- **Não há lint**: o repositório não tem config de ESLint. Use o typecheck.
+- Rode o build e o `tsc` um depois do outro, nunca juntos: os dois mexem em `.next/types`.
+- O antigo `middleware.ts` se chama `proxy.ts` desde o Next 16.
 
 ---
 

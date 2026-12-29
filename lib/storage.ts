@@ -18,6 +18,8 @@ import path from "path";
  * precisa entrar na rotina de backup — aqui não tem ninguém guardando cópia
  * por nós, como o Supabase fazia.
  */
+// Os `turbopackIgnore` deste arquivo avisam o build que o caminho só existe no
+// servidor: sem eles o Next levaria o projeto inteiro para dentro da imagem.
 const RAIZ =
   process.env.STORAGE_DIR ??
   // Em desenvolvimento, uma pasta no próprio projeto (está no .gitignore).
@@ -72,11 +74,11 @@ function caminhoSeguro(chave: string): string {
   const limpo = partes.join("/");
   if (!limpo) throw new Error("Caminho de arquivo inválido");
 
-  const destino = path.join(RAIZ, limpo);
-  const raizResolvida = path.resolve(RAIZ);
+  const destino = path.join(/* turbopackIgnore: true */ RAIZ, limpo);
+  const raizResolvida = path.resolve(/* turbopackIgnore: true */ RAIZ);
 
   // Cinto e suspensório: confere que o resultado continua dentro da raiz.
-  if (!path.resolve(destino).startsWith(raizResolvida + path.sep)) {
+  if (!path.resolve(/* turbopackIgnore: true */ destino).startsWith(raizResolvida + path.sep)) {
     throw new Error("Caminho de arquivo inválido");
   }
 
@@ -127,9 +129,9 @@ export async function removerArquivos(chaves: string[]): Promise<void> {
 export async function lerArquivo(chave: string): Promise<Buffer | null> {
   try {
     const origem = caminhoSeguro(chave);
-    const info = await stat(origem);
+    const info = await stat(/* turbopackIgnore: true */ origem);
     if (!info.isFile()) return null;
-    return await readFile(origem);
+    return await readFile(/* turbopackIgnore: true */ origem);
   } catch {
     return null;
   }
@@ -166,7 +168,7 @@ export async function listarTodosOsArquivos(): Promise<
 
 export async function arquivoExiste(chave: string): Promise<boolean> {
   try {
-    return (await stat(caminhoSeguro(chave))).isFile();
+    return (await stat(/* turbopackIgnore: true */ caminhoSeguro(chave))).isFile();
   } catch {
     return false;
   }

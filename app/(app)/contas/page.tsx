@@ -4,11 +4,12 @@ import type { Category, Contact, CostCenter, Obra } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function ContasPage({
-  searchParams,
-}: {
-  searchParams: { m?: string; filter?: string };
-}) {
+export default async function ContasPage(
+  props: {
+    searchParams: Promise<{ m?: string; filter?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const today = new Date();

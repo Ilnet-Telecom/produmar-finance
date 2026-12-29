@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
  * UMA PROVA DA GINCANA (migration 165): os pontos de cada participante e, no
  * leilão, o caixa do leiloeiro.
  */
-export default async function ProvaPage({ params }: { params: { id: string; provaId: string } }) {
+export default async function ProvaPage(props: { params: Promise<{ id: string; provaId: string }> }) {
+  const params = await props.params;
   const uuid = /^[0-9a-f-]{36}$/i;
   if (!uuid.test(params.id) || !uuid.test(params.provaId)) notFound();
   const estado = await estadoDaProva(params.provaId);

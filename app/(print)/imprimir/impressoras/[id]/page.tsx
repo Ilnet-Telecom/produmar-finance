@@ -10,11 +10,12 @@ export const dynamic = "force-dynamic";
  * O RELATÓRIO MENSAL DE IMPRESSÕES impresso — o mesmo desenho da planilha que
  * vai para o cliente junto com a cobrança.
  */
-export default async function ImprimirRelatorioImpressoesPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default async function ImprimirRelatorioImpressoesPage(
+  props: {
+    params: Promise<{ id: string }>;
+  }
+) {
+  const params = await props.params;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

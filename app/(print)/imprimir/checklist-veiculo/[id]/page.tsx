@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
  * O CHECKLIST DE ENTREGA DE VEÍCULO IMPRESSO (migration 150) — uma folha A4
  * que o comprador confere, marca à caneta e assina junto com a PRODUMAR.
  */
-export default async function ImprimirChecklistVeiculoPage({ params }: { params: { id: string } }) {
+export default async function ImprimirChecklistVeiculoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

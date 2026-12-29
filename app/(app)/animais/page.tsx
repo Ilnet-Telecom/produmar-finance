@@ -54,18 +54,19 @@ function ehNomePO(raca?: string | null): boolean {
  * ?desmame=1 — veio do sino do topo: abre a lista das crias prontas para desmamar.
  * ?descarte=1 — veio do sino do topo: abre a lista dos animais para descarte.
  */
-export default async function AnimaisPage({
-  searchParams,
-}: {
-  searchParams: {
-    tipo?: string;
-    raca?: string;
-    desmame?: string;
-    descarte?: string;
-    vacinas?: string;
-    ver?: string;
-  };
-}) {
+export default async function AnimaisPage(
+  props: {
+    searchParams: Promise<{
+      tipo?: string;
+      raca?: string;
+      desmame?: string;
+      descarte?: string;
+      vacinas?: string;
+      ver?: string;
+    }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Vaqueiro nível 01 (migration 146): só bovino. O RLS já não manda outro

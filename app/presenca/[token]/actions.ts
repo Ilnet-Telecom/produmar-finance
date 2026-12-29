@@ -46,8 +46,8 @@ async function provaDoLink(admin: Admin, token: string) {
   return data as { id: string; gincana_id: string; nome: string; observacao: string | null; presenca_inicio: string };
 }
 
-function aparelhoDoCookie(): string | null {
-  const v = cookies().get(COOKIE)?.value ?? "";
+async function aparelhoDoCookie(): Promise<string | null> {
+  const v = (await cookies()).get(COOKIE)?.value ?? "";
   return TOKEN.test(v) ? v : null;
 }
 
@@ -72,7 +72,7 @@ export async function estadoDaPresenca(token: string): Promise<EstadoDaPresenca 
   const membros = memRes.data ?? [];
   const presencas = preRes.data ?? [];
   const chegaram = new Set(presencas.map((p) => p.membro_id as string));
-  const aparelho = aparelhoDoCookie();
+  const aparelho = await aparelhoDoCookie();
   const minhaRow = aparelho ? presencas.find((p) => p.aparelho === aparelho) : undefined;
   const eu = minhaRow ? membros.find((m) => m.id === minhaRow.membro_id) : undefined;
 
@@ -126,10 +126,10 @@ export async function registrarChegada(
     .maybeSingle();
   if (!membro) return { error: "Seu nome não está mais na lista. Avise o organizador." };
 
-  let aparelho = aparelhoDoCookie();
+  let aparelho = await aparelhoDoCookie();
   if (!aparelho) {
     aparelho = randomBytes(16).toString("hex");
-    cookies().set(COOKIE, aparelho, {
+    (await cookies()).set(COOKIE, aparelho, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",

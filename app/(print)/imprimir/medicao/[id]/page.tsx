@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * A MEDIÇÃO IMPRESSA — o mapa do lote, a área em m² e hectares, o perímetro e
  * a tabela dos cantos. A barra de cima compartilha o mesmo conteúdo em PDF.
  */
-export default async function ImprimirMedicaoPage({ params }: { params: { id: string } }) {
+export default async function ImprimirMedicaoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const supabase = createClient();
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");

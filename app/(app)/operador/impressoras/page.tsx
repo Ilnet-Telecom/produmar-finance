@@ -18,11 +18,12 @@ export const dynamic = "force-dynamic";
  * Liberada por pessoa: só entra quem tem "Leitura das impressoras" marcada no
  * cadastro (migration 097 guarda a mesma regra no banco).
  */
-export default async function OperadorImpressorasPage({
-  searchParams,
-}: {
-  searchParams: { m?: string };
-}) {
+export default async function OperadorImpressorasPage(
+  props: {
+    searchParams: Promise<{ m?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const profile = await getProfile();
   if (!profile) redirect("/login");
   if (!canLerImpressoras(profile.role, profile.allowed_modules))

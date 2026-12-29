@@ -22,11 +22,12 @@ export const dynamic = "force-dynamic";
  * do banco: ela nasce da conta do contrato, e o que se carrega daqui são as
  * BAIXAS já feitas.
  */
-export default async function AlugueisPage({
-  searchParams,
-}: {
-  searchParams: { m?: string };
-}) {
+export default async function AlugueisPage(
+  props: {
+    searchParams: Promise<{ m?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const today = new Date();

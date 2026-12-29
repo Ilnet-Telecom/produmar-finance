@@ -29,14 +29,15 @@ export const dynamic = "force-dynamic";
  * código de barras (o banco lê) e o QR do Pix. O PDF oficial de cada boleto
  * continua na Cora (link na tela de Boletos).
  */
-export default async function ImprimirBoletosPage({
-  params,
-  searchParams,
-}: {
-  params: { id: string };
-  /** ?b=<id do boleto> imprime só ele (o avulso, por exemplo). */
-  searchParams: { b?: string };
-}) {
+export default async function ImprimirBoletosPage(
+  props: {
+    params: Promise<{ id: string }>;
+    /** ?b=<id do boleto> imprime só ele (o avulso, por exemplo). */
+    searchParams: Promise<{ b?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const supabase = createClient();
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");

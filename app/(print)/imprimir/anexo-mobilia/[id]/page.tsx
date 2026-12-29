@@ -9,7 +9,8 @@ import type { RentalContractTemplate, RentalContractView, RentalFurnitureAnnex }
 export const dynamic = "force-dynamic";
 
 /** O ANEXO DE MOBÍLIA IMPRESSO — com os dados do contrato de aluguel dele. */
-export default async function ImprimirAnexoMobiliaPage({ params }: { params: { id: string } }) {
+export default async function ImprimirAnexoMobiliaPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

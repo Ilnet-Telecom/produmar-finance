@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 const CATEGORIES: AnimalCategory[] = ["boi", "vaca", "bezerro"];
 
 interface Props {
-  searchParams: { tipo?: string; raca?: string; categoria?: string; pendentes?: string };
+  searchParams: Promise<{ tipo?: string; raca?: string; categoria?: string; pendentes?: string }>;
 }
 
 /**
@@ -27,7 +27,8 @@ interface Props {
  * ?categoria=vaca|boi|bezerro e ?pendentes=1 (só quem tem vacina MARCADA NA
  * MÃO como pendente).
  */
-export default async function ImprimirRebanhoPage({ searchParams }: Props) {
+export default async function ImprimirRebanhoPage(props: Props) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

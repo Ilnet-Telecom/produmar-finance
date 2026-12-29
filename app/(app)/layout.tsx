@@ -6,6 +6,9 @@ import { TabsNav } from "@/components/layout/tabs-nav";
 import { hasHubModules } from "@/lib/module-access";
 import { ehAcessoDoGado, type UserNote } from "@/lib/types";
 
+// Tela logada nunca é gerada no build: depende da sessão de quem abre.
+export const dynamic = "force-dynamic";
+
 /**
  * O dia de `meses` meses atrás (AAAA-MM-DD). Dia que não existe no mês de
  * destino cai no último dia dele (31/10 − 8 meses = 28/02), como o Postgres.

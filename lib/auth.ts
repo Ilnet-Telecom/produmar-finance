@@ -18,7 +18,7 @@ export { USER_ID_HEADER };
  * acontece uma vez só.
  */
 export const getCurrentUserId = cache(async (): Promise<string | null> => {
-  const fromMiddleware = headers().get(USER_ID_HEADER);
+  const fromMiddleware = (await headers()).get(USER_ID_HEADER);
   if (fromMiddleware) return fromMiddleware;
 
   const supabase = createClient();

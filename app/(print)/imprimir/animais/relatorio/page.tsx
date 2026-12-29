@@ -11,7 +11,7 @@ import type { AnimalBreed, AnimalWithInfo } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: { tipo?: string; raca?: string; situacao?: string; ordem?: string; q?: string };
+  searchParams: Promise<{ tipo?: string; raca?: string; situacao?: string; ordem?: string; q?: string }>;
 }
 
 const ORDENS: Ordem[] = ["numero", "nascimento", "mae"];
@@ -21,7 +21,8 @@ const ORDENS: Ordem[] = ["numero", "nascimento", "mae"];
  * nascimento e raça. Os mesmos filtros da aba Relatório: ?tipo=, ?raca= (id,
  * "sem" ou "po"), ?situacao=todos (inclusive quem saiu), ?ordem= e ?q=.
  */
-export default async function ImprimirRelatorioRebanhoPage({ searchParams }: Props) {
+export default async function ImprimirRelatorioRebanhoPage(props: Props) {
+  const searchParams = await props.searchParams;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

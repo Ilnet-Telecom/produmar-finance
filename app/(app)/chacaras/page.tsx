@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  * Carrega tudo do mês da tela em diante (são duas chácaras: cabe numa leva).
  * Assim a escolha de dias da reserva nova já sabe quem ocupa os meses que vêm.
  */
-export default async function ChacarasPage({ searchParams }: { searchParams: { m?: string } }) {
+export default async function ChacarasPage(props: { searchParams: Promise<{ m?: string }> }) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const hoje = new Date();

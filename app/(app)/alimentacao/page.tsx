@@ -22,11 +22,12 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/;
  * Carrega as refeições do MÊS desse dia: andar de um dia para o outro dentro
  * do mês é só na tela, sem ir ao servidor.
  */
-export default async function AlimentacaoPage({
-  searchParams,
-}: {
-  searchParams: { d?: string; v?: string };
-}) {
+export default async function AlimentacaoPage(
+  props: {
+    searchParams: Promise<{ d?: string; v?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" }).format(

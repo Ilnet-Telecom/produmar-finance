@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  * já foi pago e as parcelas em aberto vêm dela; a qualificação da PRODUMAR
  * vem do modelo do contrato de aluguel (como na compra e venda).
  */
-export default async function ImprimirConfissaoPage({ params }: { params: { id: string } }) {
+export default async function ImprimirConfissaoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

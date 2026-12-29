@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#1d4ed8" };
 
 /** O QR da prova abre aqui, no celular do membro, sem login (migration 179). */
-export default async function PresencaPage({ params }: { params: { token: string } }) {
+export default async function PresencaPage(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   return <PresencaClient token={params.token} inicial={await estadoDaPresenca(params.token)} />;
 }

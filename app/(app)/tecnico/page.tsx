@@ -13,11 +13,12 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export default async function TecnicoPage({
-  searchParams,
-}: {
-  searchParams: { ver?: string };
-}) {
+export default async function TecnicoPage(
+  props: {
+    searchParams: Promise<{ ver?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Perfil já carregado pelo layout nesta mesma requisição — vem do cache, sem

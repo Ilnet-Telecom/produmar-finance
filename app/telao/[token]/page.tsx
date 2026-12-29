@@ -19,7 +19,8 @@ export const viewport: Viewport = {
  * TELÃO DO LEILÃO — sem login, só mostra (migration 170). O link do leilão é a
  * chave: a página confere no banco e mostra só aquele leilão.
  */
-export default async function TelaoPage({ params }: { params: { token: string } }) {
+export default async function TelaoPage(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   // o mesmo link serve ao bingo (migration 174)
   if ((await tipoDoTelao(params.token)) === "bingo") {
     return <BingoTelao token={params.token} inicial={await estadoDoBingo(params.token)} />;

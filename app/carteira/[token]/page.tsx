@@ -19,7 +19,8 @@ export const viewport: Viewport = {
  * CARTEIRA DA GINCANA — o celular do participante, sem login (migration 164).
  * O link pessoal é a chave: a página confere no banco e mostra só esta carteira.
  */
-export default async function CarteiraPage({ params }: { params: { token: string } }) {
+export default async function CarteiraPage(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   const estado = await estadoDaCarteira(params.token);
   return <CarteiraClient token={params.token} inicial={estado} />;
 }

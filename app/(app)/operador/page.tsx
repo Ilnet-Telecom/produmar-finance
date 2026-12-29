@@ -31,11 +31,12 @@ type OrderWithDetails = ServiceOrder & {
   service_order_forwards?: ServiceOrderForward[];
 };
 
-export default async function OperadorPage({
-  searchParams,
-}: {
-  searchParams: { ver?: string };
-}) {
+export default async function OperadorPage(
+  props: {
+    searchParams: Promise<{ ver?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

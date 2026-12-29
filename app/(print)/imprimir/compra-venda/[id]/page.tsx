@@ -15,11 +15,12 @@ export const dynamic = "force-dynamic";
  * é de onde sai a qualificação da PRODUMAR (a compradora). O id "em-branco"
  * imprime o contrato só com as linhas, para preencher à caneta.
  */
-export default async function ImprimirCompraVendaPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default async function ImprimirCompraVendaPage(
+  props: {
+    params: Promise<{ id: string }>;
+  }
+) {
+  const params = await props.params;
   const supabase = createClient();
 
   const userId = await getCurrentUserId();

@@ -15,11 +15,12 @@ const MESES_DE_HISTORICO = 24;
  * da fatura do mês passado, que por isso vem junto (a janela de 24 meses é
  * também o que a aba Evolução mostra).
  */
-export default async function ImpressorasPage({
-  searchParams,
-}: {
-  searchParams: { m?: string; c?: string };
-}) {
+export default async function ImpressorasPage(
+  props: {
+    searchParams: Promise<{ m?: string; c?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const hoje = new Date();

@@ -29,10 +29,11 @@ type PrintOrder = ServiceOrder & {
 };
 
 interface Props {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
-export default async function ImprimirOSPage({ params }: Props) {
+export default async function ImprimirOSPage(props: Props) {
+  const params = await props.params;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

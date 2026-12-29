@@ -7,7 +7,8 @@ import type { Medicao } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 /** Abrir uma medição salva: rever o mapa, mexer nos pontos, corrigir o nome. */
-export default async function MedicaoPage({ params }: { params: { id: string } }) {
+export default async function MedicaoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const supabase = createClient();
   const { data } = await supabase.from("medicoes").select("*").eq("id", params.id).maybeSingle<Medicao>();
 

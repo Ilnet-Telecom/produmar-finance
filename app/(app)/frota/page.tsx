@@ -26,11 +26,12 @@ export const dynamic = "force-dynamic";
  * card são do mês escolhido. O que a máquina rendeu e custou DESDE SEMPRE vem
  * pronto da view v_machine_resumo.
  */
-export default async function FrotaPage({
-  searchParams,
-}: {
-  searchParams: { m?: string };
-}) {
+export default async function FrotaPage(
+  props: {
+    searchParams: Promise<{ m?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   // Quem entra aqui já passou pelo middleware: ele é que decide quem enxerga
   // o módulo (o operador com "frota" liberada também trabalha nesta tela).
   const supabase = createClient();

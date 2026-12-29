@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  * A PROCURAÇÃO IMPRESSA. O id "em-branco" imprime só com as linhas, para
  * preencher à caneta.
  */
-export default async function ImprimirProcuracaoPage({ params }: { params: { id: string } }) {
+export default async function ImprimirProcuracaoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 

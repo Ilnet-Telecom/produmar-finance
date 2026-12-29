@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 /** O QR único, grande, para o telão ou para imprimir. */
-export default async function CartazPage({ params }: { params: { token: string } }) {
+export default async function CartazPage(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   const estado = await entradaDoLeilao(params.token);
   if ("error" in estado) return <main className="p-8 text-center text-lg text-slate-700">{estado.error}</main>;
   return <CartazDoLeilao token={params.token} leilao={estado.leilao} />;

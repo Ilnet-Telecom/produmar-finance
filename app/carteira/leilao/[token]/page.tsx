@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#1d4ed8" };
 
 /** O QR único do leilão abre aqui, no celular do participante, sem login (migration 181). */
-export default async function EntradaPage({ params }: { params: { token: string } }) {
+export default async function EntradaPage(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   return <EntradaDoLeilaoClient token={params.token} inicial={await entradaDoLeilao(params.token)} />;
 }

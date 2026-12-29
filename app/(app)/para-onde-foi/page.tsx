@@ -4,11 +4,12 @@ import type { Category, CostCenter } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function ParaOndeFoiPage({
-  searchParams,
-}: {
-  searchParams: { m?: string };
-}) {
+export default async function ParaOndeFoiPage(
+  props: {
+    searchParams: Promise<{ m?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const today = new Date();

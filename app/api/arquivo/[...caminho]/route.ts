@@ -23,10 +23,8 @@ import {
  * │ abertas para qualquer um com o link.                                     │
  * └──────────────────────────────────────────────────────────────────────────┘
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { caminho: string[] } }
-) {
+export async function GET(request: NextRequest, props: { params: Promise<{ caminho: string[] }> }) {
+  const params = await props.params;
   const supabase = createClient();
   const {
     data: { user },

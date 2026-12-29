@@ -3,11 +3,12 @@ import { VisualizadorClient } from "@/components/visualizador/visualizador-clien
 
 export const dynamic = "force-dynamic";
 
-export default async function VisualizadorPage({
-  searchParams,
-}: {
-  searchParams: { m?: string };
-}) {
+export default async function VisualizadorPage(
+  props: {
+    searchParams: Promise<{ m?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   const today = new Date();

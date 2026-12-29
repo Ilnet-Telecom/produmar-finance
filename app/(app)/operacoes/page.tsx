@@ -28,11 +28,12 @@ type ServiceOrderWithDetails = ServiceOrder & {
   service_order_items: (ServiceOrderItem & { products: { name: string } | null })[];
 };
 
-export default async function OperacoesPage({
-  searchParams,
-}: {
-  searchParams: { m?: string; filter?: string };
-}) {
+export default async function OperacoesPage(
+  props: {
+    searchParams: Promise<{ m?: string; filter?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const supabase = createClient();
 
   // Técnico (operador) não gerencia OS — só executa pelo painel /operador.

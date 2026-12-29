@@ -15,11 +15,12 @@ import { urlDoArquivo } from "@/lib/storage";
 export const dynamic = "force-dynamic";
 
 interface Props {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 /** Ficha de um animal para levar impressa no curral. */
-export default async function ImprimirFichaAnimalPage({ params }: Props) {
+export default async function ImprimirFichaAnimalPage(props: Props) {
+  const params = await props.params;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

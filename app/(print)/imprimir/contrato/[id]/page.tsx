@@ -14,11 +14,12 @@ export const dynamic = "force-dynamic";
  * de texto de vocês. Os {{CAMPOS}} do modelo são trocados na hora — é o que
  * antes era escrito à mão em vermelho.
  */
-export default async function ImprimirContratoPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default async function ImprimirContratoPage(
+  props: {
+    params: Promise<{ id: string }>;
+  }
+) {
+  const params = await props.params;
   const supabase = createClient();
 
   // Id vem do header que o middleware preencheu — sem ida e volta ao Supabase.

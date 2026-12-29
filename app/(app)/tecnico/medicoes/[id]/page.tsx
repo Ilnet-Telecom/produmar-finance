@@ -8,7 +8,8 @@ import type { Medicao } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 /** Abrir uma medição DELE: rever o mapa, mexer nos pontos, corrigir o nome. */
-export default async function TecnicoMedicaoPage({ params }: { params: { id: string } }) {
+export default async function TecnicoMedicaoPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const profile = await getProfile();
   if (!profile) redirect("/login");
 
